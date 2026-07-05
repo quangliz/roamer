@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import subprocess
+import time
 import unicodedata
 from typing import Annotated, TypedDict
 from openai import OpenAI
@@ -17,6 +18,13 @@ from langchain_openai import ChatOpenAI
 from langchain_core.messages import ToolMessage, SystemMessage, AIMessage, HumanMessage
 
 from config import load_config, get_api_key, SOCKET_PATH
+from harness import (
+    HarnessSettings,
+    RunTracer,
+    build_harness_context,
+    preview_text,
+    truncate_tool_result,
+)
 from tools import ALL_TOOLS, capture_and_analyze_screen
 from memory import init_db, add_memory, query_memory
 import socket
@@ -278,6 +286,12 @@ def markdown_to_display_text(text: str) -> str:
 
 def run_agent(query: str):
     config = load_config()
+    harness_settings = HarnessSettings.from_config(config)
+    tracer = RunTracer(harness_settings)
+    tracer.emit("run_start", query=query, cwd=os.getcwd(), model=config.get("model"))
+    if tracer.path:
+        print(f"🐾 Harness trace: {tracer.path}")
+
     api_key = get_api_key(config)
     request_timeout = config_float(config, "request_timeout_seconds", 30.0)
     max_retries = config_int(config, "max_retries", 1)
@@ -288,6 +302,7 @@ def run_agent(query: str):
     
     if not api_key:
         print("Error: OpenAI API key not found. Please set OPENAI_API_KEY environment variable or save it in ~/.roamer/config.json")
+        tracer.emit("run_error", error="missing_openai_api_key")
         send_roamer_state("idle")
         sys.exit(1)
         
@@ -316,9 +331,12 @@ def run_agent(query: str):
     memories = []
     if config.get("memory_enabled", True):
         try:
+            tracer.emit("memory_lookup_start")
             memories = query_memory(client, query, limit=3)
+            tracer.emit("memory_lookup_end", count=len(memories))
         except Exception as e:
             print(f"🐾 Memory lookup skipped: {e}")
+            tracer.emit("memory_lookup_error", error=str(e))
     memory_context = ""
     if memories:
         memory_context = "\n\nRelevant past memories:\n" + "\n".join(
@@ -326,7 +344,14 @@ def run_agent(query: str):
         )
         
     # 2. Setup system prompt
-    system_prompt = config["system_prompt"] + memory_context
+    harness_context = build_harness_context(harness_settings)
+    tracer.emit(
+        "harness_context_collected",
+        enabled=bool(harness_context),
+        chars=len(harness_context),
+    )
+    prompt_parts = [config["system_prompt"], harness_context, memory_context]
+    system_prompt = "\n\n".join(part.strip() for part in prompt_parts if part and part.strip())
     
     # 3. Define LangGraph nodes
     tool_round_counter = {"count": 0}
@@ -338,22 +363,41 @@ def run_agent(query: str):
         # Prepend system prompt fresh (removing any old SystemMessages)
         clean_messages = [m for m in messages if not isinstance(m, SystemMessage)]
         messages = [SystemMessage(content=system_prompt)] + clean_messages
-            
+        tracer.emit(
+            "model_call_start",
+            message_count=len(messages),
+            tool_count=len(ALL_TOOLS),
+        )
+        started = time.monotonic()
         response = None
-        for chunk in model_with_tools.stream(messages):
-            if response is None:
-                response = chunk
-            else:
-                response += chunk
-                
-            if chunk.content:
-                partial_text = content_to_text(response.content)
-                if stream_bubble_updates:
-                    send_roamer_text(markdown_to_display_text(partial_text))
-                print(content_to_text(chunk.content), end="", flush=True)
+        try:
+            for chunk in model_with_tools.stream(messages):
+                if response is None:
+                    response = chunk
+                else:
+                    response += chunk
+                    
+                if chunk.content:
+                    partial_text = content_to_text(response.content)
+                    if stream_bubble_updates:
+                        send_roamer_text(markdown_to_display_text(partial_text))
+                    print(content_to_text(chunk.content), end="", flush=True)
+        except Exception as e:
+            tracer.emit("model_call_error", error=str(e))
+            raise
                 
         if response and content_to_text(response.content):
             print() # Print final newline
+
+        if response is None:
+            response = AIMessage(content="")
+
+        tracer.emit(
+            "model_call_end",
+            duration_ms=int((time.monotonic() - started) * 1000),
+            output_chars=len(content_to_text(response.content)),
+            tool_calls=len(getattr(response, "tool_calls", None) or []),
+        )
             
         return {"messages": [response]}
         
@@ -361,10 +405,21 @@ def run_agent(query: str):
         send_roamer_state("looping")
         tool_round_counter["count"] += 1
         last_message = state["messages"][-1]
+        tool_calls = getattr(last_message, "tool_calls", None) or []
         tool_messages = []
+        tracer.emit(
+            "tool_round_start",
+            round=tool_round_counter["count"],
+            call_count=len(tool_calls),
+        )
 
         if tool_round_counter["count"] > max_tool_rounds:
-            for tool_call in last_message.tool_calls:
+            tracer.emit(
+                "tool_budget_exhausted",
+                round=tool_round_counter["count"],
+                max_tool_rounds=max_tool_rounds,
+            )
+            for tool_call in tool_calls:
                 tool_messages.append(
                     ToolMessage(
                         content="Tool loop budget exhausted. Stop calling tools and answer the user with what is known.",
@@ -374,10 +429,16 @@ def run_agent(query: str):
                 )
             return {"messages": tool_messages}
         
-        for index, tool_call in enumerate(last_message.tool_calls):
+        for index, tool_call in enumerate(tool_calls):
             tool_name = tool_call["name"]
             tool_args = tool_call["args"]
             if index >= max_tool_calls_per_round:
+                tracer.emit(
+                    "tool_call_skipped",
+                    name=tool_name,
+                    reason="per_round_budget",
+                    max_tool_calls_per_round=max_tool_calls_per_round,
+                )
                 tool_messages.append(
                     ToolMessage(
                         content="Tool call skipped because the per-round tool budget was reached.",
@@ -387,23 +448,50 @@ def run_agent(query: str):
                 )
                 continue
 
-            tool = tool_map[tool_name]
+            tool = tool_map.get(tool_name)
+            if tool is None:
+                tracer.emit("tool_call_error", name=tool_name, error="unknown_tool")
+                tool_messages.append(
+                    ToolMessage(
+                        content=f"Error: Unknown tool requested by model: {tool_name}",
+                        tool_call_id=tool_call["id"],
+                        name=tool_name
+                    )
+                )
+                continue
             
             # Inject OpenAI client for screenshot analysis if requested
             if tool_name == "capture_and_analyze_screen":
                 tool_args = {"client_ref": client}
                 
             print(f"🐾 Tool Call: {tool_name}({tool_args})")
+            tracer.emit("tool_call_start", name=tool_name, args=tool_call["args"])
+            started = time.monotonic()
             
             try:
                 # Execute tool
                 result = tool.invoke(tool_args)
             except Exception as e:
                 result = f"Error executing tool: {e}"
+
+            result_text = str(result)
+            result_text, truncated = truncate_tool_result(
+                result_text,
+                harness_settings.tool_result_max_chars,
+            )
+            tracer.emit(
+                "tool_call_end",
+                name=tool_name,
+                duration_ms=int((time.monotonic() - started) * 1000),
+                result_chars=len(str(result)),
+                returned_chars=len(result_text),
+                truncated=truncated,
+                result_preview=preview_text(result_text, harness_settings.trace_preview_chars),
+            )
                 
             tool_messages.append(
                 ToolMessage(
-                    content=str(result),
+                    content=result_text,
                     tool_call_id=tool_call["id"],
                     name=tool_name
                 )
@@ -442,6 +530,7 @@ def run_agent(query: str):
     
     print(f"🐾 Querying agent: '{query}'")
     initial_state = {"messages": history}
+    status = "ok"
     
     try:
         final_state = app.invoke(
@@ -452,9 +541,13 @@ def run_agent(query: str):
         if not final_response:
             final_response = "I finished, but I did not receive a text response from the model."
     except GraphRecursionError:
+        status = "graph_recursion_limit"
+        tracer.emit("run_error", error=status, graph_recursion_limit=graph_recursion_limit)
         final_state = initial_state
         final_response = "I hit my tool loop limit before finishing. Try asking again with a smaller or more specific request."
     except Exception as e:
+        status = "error"
+        tracer.emit("run_error", error=str(e))
         final_state = initial_state
         final_response = f"Sorry, I hit an error while answering: {e}"
     
@@ -469,16 +562,27 @@ def run_agent(query: str):
     # 6. Store interaction in sqlite-vec memory for long-term recall
     if config.get("memory_enabled", True):
         try:
+            tracer.emit("memory_write_start")
             memory_text = f"User asked: {query}. Assistant responded: {final_response}"
             add_memory(client, memory_text, {"type": "conversation_turn"})
+            tracer.emit("memory_write_end")
         except Exception as e:
             print(f"🐾 Memory write skipped: {e}")
+            tracer.emit("memory_write_error", error=str(e))
     
     # Optional desktop notification for response
     try:
         subprocess.run(["notify-send", "🐾 Clawd", display_response], timeout=3)
     except:
         pass
+
+    tracer.emit(
+        "run_end",
+        status=status,
+        response_chars=len(final_response),
+        display_chars=len(display_response),
+        trace_path=tracer.path,
+    )
         
     return final_response
 

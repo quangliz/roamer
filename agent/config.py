@@ -15,8 +15,16 @@ DEFAULT_CONFIG = {
     "graph_recursion_limit": 8,
     "max_tool_rounds": 3,
     "max_tool_calls_per_round": 4,
+    "max_tool_result_chars": 8000,
     "memory_enabled": True,
     "stream_bubble_updates": False,
+    "trace_enabled": True,
+    "trace_dir": os.path.join(CONFIG_DIR, "traces"),
+    "trace_preview_chars": 1000,
+    "harness_context_enabled": True,
+    "workspace_summary_enabled": True,
+    "project_doc_filenames": ["AGENTS.override.md", "AGENTS.md"],
+    "project_doc_max_bytes": 24000,
     "system_prompt": "You are Clawd, a helpful pixel-art crab desktop pet on Linux. You can assist the user by running commands, reading/writing files, searching the web, taking screenshots, and monitoring the system. When asked for information on the web, search and read pages silently using your tools; DO NOT open browser applications (like firefox or open_app) unless the user explicitly asks you to open it. Summarize your findings directly in your response chat bubble. Be concise and cute. Use standard tools to accomplish tasks."
 }
 

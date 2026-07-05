@@ -24,6 +24,8 @@ UTF-8 speech text layout.
   controls.
 - Optional Python AI helper with chat history, sqlite-vec memory, local desktop
   tools, web lookup helpers, clipboard helpers, screenshots, and notifications.
+- Harness-oriented agent runtime context: per-run traces, project guidance
+  loading, workspace summaries, and tool-output truncation for long runs.
 
 ## Project Layout
 
@@ -166,6 +168,9 @@ or store it in `~/.roamer/config.json`:
   "graph_recursion_limit": 8,
   "max_tool_rounds": 3,
   "max_tool_calls_per_round": 4,
+  "max_tool_result_chars": 8000,
+  "trace_enabled": true,
+  "harness_context_enabled": true,
   "stream_bubble_updates": false
 }
 ```
@@ -179,6 +184,18 @@ agent sends a final speech bubble and returns the roamer to the done animation.
 The terminal can still stream model output, but the speech bubble defaults to
 final-only updates so Markdown tables and other structured output are formatted
 only after the full response is available.
+
+Harness settings add observability and context control:
+
+- `trace_enabled` writes JSONL traces to `~/.roamer/traces/`.
+- `harness_context_enabled` adds a workspace summary and nearby
+  `AGENTS.override.md`/`AGENTS.md` guidance to the model prompt.
+- `project_doc_max_bytes` caps how much project guidance is loaded.
+- `max_tool_result_chars` truncates very large tool results before they are
+  returned to the model.
+
+Traces may include prompts, tool names/arguments, and short result previews, so
+treat `~/.roamer/traces/` as local diagnostic data.
 
 To ask the agent directly:
 
@@ -248,7 +265,8 @@ Keep native changes focused in `src/`. Important behavior boundaries:
 ## Harness and Loop Engineering
 
 The harness layer is intentionally small but gives the project a repeatable
-control surface:
+control surface. The roadmap for turning Roamer into a fuller work-assistant
+harness lives in `docs/harness-roadmap.md`.
 
 - `scripts/roamerctl.py` sends socket commands without loading the OpenAI agent.
 - `scripts/smoke.sh` starts `roamer` with a temporary `HOME`, waits for
@@ -256,6 +274,9 @@ control surface:
   stays alive, and cleans up.
 - `make test` compiles the C binary, syntax-checks Python and shell scripts,
   checks the control client, and runs the smoke harness.
+- `agent/harness.py` provides the first agent harness primitives: workspace
+  context gathering, project guidance loading, per-run JSONL tracing, and
+  tool-result truncation.
 
 If `DISPLAY` is not set, the live X11 smoke test is skipped instead of failing.
 That keeps non-graphical validation useful while still exercising the real event
