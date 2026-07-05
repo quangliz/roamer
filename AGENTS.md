@@ -1,0 +1,150 @@
+# AGENTS.md
+
+Guidance for coding agents working in this repository.
+
+## Project Summary
+
+Roamer is a Linux/X11 desktop companion. The current application is split into:
+
+- A C/X11/Cairo process in `src/` that renders the transparent desktop pet,
+  tracks animation state, manages daemon lifecycle, and exposes a Unix socket.
+- A Python agent in `agent/` that gathers user prompts, calls OpenAI/LangChain
+  tools, stores chat memory in sqlite-vec, and sends state/text updates to the C
+  roamer.
+- A shell launcher, `roamer-ask`, that opens a prompt UI and runs the Python
+  agent.
+
+The Makefile builds from `src/*.c`. The top-level `roamer.c` is an older
+single-file prototype/reference, not the primary build source.
+
+## Source Boundaries
+
+- `src/main.c`: CLI parsing and top-level lifecycle.
+- `src/window.c`: X11 window creation, transparency/input shaping, render loop,
+  socket setup, and socket command parsing.
+- `src/roamer.c`: movement, timers, animation state transitions.
+- `src/drawing.c`: pixel-art frames, overlays, speech bubble rendering.
+- `src/daemon.c`: PID files, signal handling, daemon fork.
+- `agent/config.py`: runtime config paths and defaults under `~/.roamer`.
+- `agent/agent.py`: LangGraph/OpenAI flow and roamer socket notifications.
+- `agent/tools.py`: local tools exposed to the AI agent. Treat edits here as
+  security-sensitive because they can execute commands and write files.
+- `agent/memory.py`: sqlite-vec memory storage and embedding lookup.
+
+## Build and Validation
+
+Use these commands for routine validation:
+
+```bash
+make test
+```
+
+Useful environment checks:
+
+```bash
+pkg-config --modversion x11 xext xfixes xrender cairo
+python3 --version
+gcc --version
+```
+
+Do not rely on the checked-in `roamer` binary, `build/`, or `venv/` as evidence
+that source is correct. Rebuild or validate from source.
+
+`make test` compiles the C binary, checks Python and shell syntax, verifies the
+socket control client, and runs `scripts/smoke.sh`. The smoke harness starts the
+real roamer loop against a temporary `HOME` when `DISPLAY` is available. Without
+`DISPLAY`, it skips the live X11 portion cleanly.
+
+## Runtime Contract
+
+Runtime files live in `~/.roamer/`:
+
+- `roamer.pid`
+- `roamer.sock`
+- `config.json`
+- `history.json`
+- `roamer_memory.db`
+
+The C process accepts newline-delimited socket commands:
+
+```text
+STATE thinking
+STATE looping
+STATE done
+STATE idle
+TEXT <utf8 bytes encoded as hex>
+```
+
+Keep socket changes backward-compatible with `agent/agent.py` unless you update
+both sides together. Use `scripts/roamerctl.py` for manual socket checks:
+
+```bash
+python3 scripts/roamerctl.py state thinking
+python3 scripts/roamerctl.py text "hello"
+python3 scripts/roamerctl.py state done
+```
+
+Speech bubble UI is native C/X11 code. `src/drawing.c` owns the shared
+`SpeechLayout`, button drawing, and bubble geometry. `src/window.c` owns the
+matching input shape and click handling. Keep those two in sync whenever adding
+or moving bubble controls.
+
+The Python query loop has explicit budgets in `~/.roamer/config.json`:
+
+- `request_timeout_seconds`
+- `max_retries`
+- `graph_recursion_limit`
+- `max_tool_rounds`
+- `max_tool_calls_per_round`
+- `memory_enabled`
+
+If users report that a query never stops, inspect these budgets, the last
+printed `🐾 Tool Call:` line, and whether memory lookup/writeback is failing.
+The agent should always send either a final response or an error bubble before
+returning the roamer to `done`.
+
+## Safety and Diagnosis
+
+When encountering a non-trivial obstacle, do not patch around the symptom first.
+Identify and explain:
+
+1. the immediate symptom,
+2. the likely root cause,
+3. the local change made,
+4. the system-level prevention or follow-up,
+5. how the fix was validated.
+
+Use external research when it can materially improve the diagnosis or solution,
+especially for unfamiliar compiler/linker errors, X11/Cairo behavior, Python
+package/version behavior, OpenAI/LangChain API changes, sqlite-vec behavior,
+security implications, or platform limitations. Prefer official documentation,
+issue trackers, release notes, and reputable technical references. If web access
+is unavailable, state that limitation and proceed from local evidence.
+
+## Known Pitfalls
+
+- This is X11-specific code. Wayland behavior may differ unless the session is
+  using XWayland-compatible behavior.
+- `make -B` can surface a warning about copying long socket paths into
+  `sockaddr_un.sun_path`; investigate this before making runtime paths longer
+  or user-configurable.
+- The Python tools can run shell commands, manipulate files, read clipboard
+  contents, and open applications. Preserve the confirmation flow for risky
+  commands and be careful when expanding tool permissions.
+- `roamer-ask` must work both from the repository layout and from the installed
+  `~/.roamer/bin` layout. It supports `ROAMER_INPUT_BACKEND=auto|qt|zenity|cli`
+  and `roamer-ask --backend <name>`; preserve fallback behavior when changing
+  the prompt UI.
+
+## Editing Guidelines
+
+- Prefer focused changes in the module that owns the behavior.
+- Keep C changes compatible with the existing Makefile and `pkg-config` setup.
+- Speech text is rendered with Pango/Cairo for UTF-8 support. Do not replace it
+  with Cairo toy text or byte-based wrapping.
+- Keep generated artifacts out of review unless the user explicitly asks to
+  update them.
+- If changing user-visible config, document the migration or compatibility story
+  in `README.md`.
+- If changing agent behavior, consider both CLI output and the roamer speech
+  bubble/socket feedback.

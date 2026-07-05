@@ -1,0 +1,6 @@
+openai>=1.0.0
+langgraph>=0.0.1
+langchain-openai>=0.1.0
+sqlite-vec>=0.1.0
+numpy
+PyQt5>=5.15

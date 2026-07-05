@@ -1,0 +1,43 @@
+import os
+import json
+
+CONFIG_DIR = os.path.expanduser("~/.roamer")
+CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
+SOCKET_PATH = os.path.join(CONFIG_DIR, "roamer.sock")
+DB_PATH = os.path.join(CONFIG_DIR, "roamer_memory.db")
+
+DEFAULT_CONFIG = {
+    "model": "gpt-4o-mini",
+    "openai_api_key": "",
+    "max_tokens": 1000,
+    "request_timeout_seconds": 30,
+    "max_retries": 1,
+    "graph_recursion_limit": 8,
+    "max_tool_rounds": 3,
+    "max_tool_calls_per_round": 4,
+    "memory_enabled": True,
+    "system_prompt": "You are Clawd, a helpful pixel-art crab desktop pet on Linux. You can assist the user by running commands, reading/writing files, searching the web, taking screenshots, and monitoring the system. When asked for information on the web, search and read pages silently using your tools; DO NOT open browser applications (like firefox or open_app) unless the user explicitly asks you to open it. Summarize your findings directly in your response chat bubble. Be concise and cute. Use standard tools to accomplish tasks."
+}
+
+def load_config():
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    if not os.path.exists(CONFIG_PATH):
+        with open(CONFIG_PATH, "w") as f:
+            json.dump(DEFAULT_CONFIG, f, indent=4)
+        return DEFAULT_CONFIG
+    
+    try:
+        with open(CONFIG_PATH, "r") as f:
+            config = json.load(f)
+            # Merge with defaults in case keys are missing
+            for k, v in DEFAULT_CONFIG.items():
+                if k not in config:
+                    config[k] = v
+            return config
+    except Exception as e:
+        print(f"Error loading config, using defaults: {e}")
+        return DEFAULT_CONFIG
+
+def get_api_key(config):
+    # Try environment variable first, then config
+    return os.environ.get("OPENAI_API_KEY") or config.get("openai_api_key")
