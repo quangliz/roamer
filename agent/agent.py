@@ -22,24 +22,26 @@ from memory import init_db, add_memory, query_memory
 import socket
 
 # Send state signals to C roamer Unix socket
-def send_roamer_state(state: str):
+def send_roamer_lines(lines: list[str]):
     try:
+        payload = "".join(f"{line}\n" for line in lines)
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(SOCKET_PATH)
-        s.sendall(f"STATE {state}\n".encode("utf-8"))
+        s.sendall(payload.encode("utf-8"))
         s.close()
     except Exception:
         pass
 
+def send_roamer_state(state: str):
+    send_roamer_lines([f"STATE {state}"])
+
 def send_roamer_text(text: str):
-    try:
-        hex_text = text.encode("utf-8").hex()
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.connect(SOCKET_PATH)
-        s.sendall(f"TEXT {hex_text}\n".encode("utf-8"))
-        s.close()
-    except Exception:
-        pass
+    hex_text = text.encode("utf-8").hex()
+    send_roamer_lines([f"TEXT {hex_text}"])
+
+def send_roamer_text_and_state(text: str, state: str):
+    hex_text = text.encode("utf-8").hex()
+    send_roamer_lines([f"TEXT {hex_text}", f"STATE {state}"])
 
 HISTORY_PATH = os.path.expanduser("~/.roamer/history.json")
 
@@ -105,6 +107,14 @@ def config_float(config: dict, key: str, default: float) -> float:
         return value if value > 0 else default
     except (TypeError, ValueError):
         return default
+
+def config_bool(config: dict, key: str, default: bool) -> bool:
+    value = config.get(key, default)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
 
 def content_to_text(content) -> str:
     if isinstance(content, str):
@@ -274,6 +284,7 @@ def run_agent(query: str):
     graph_recursion_limit = config_int(config, "graph_recursion_limit", 8)
     max_tool_rounds = config_int(config, "max_tool_rounds", 3)
     max_tool_calls_per_round = config_int(config, "max_tool_calls_per_round", 4)
+    stream_bubble_updates = config_bool(config, "stream_bubble_updates", False)
     
     if not api_key:
         print("Error: OpenAI API key not found. Please set OPENAI_API_KEY environment variable or save it in ~/.roamer/config.json")
@@ -337,7 +348,8 @@ def run_agent(query: str):
                 
             if chunk.content:
                 partial_text = content_to_text(response.content)
-                send_roamer_text(markdown_to_display_text(partial_text))
+                if stream_bubble_updates:
+                    send_roamer_text(markdown_to_display_text(partial_text))
                 print(content_to_text(chunk.content), end="", flush=True)
                 
         if response and content_to_text(response.content):
@@ -452,8 +464,7 @@ def run_agent(query: str):
 
     print(f"\n🐾 Response:\n{final_response}")
     display_response = markdown_to_display_text(final_response)
-    send_roamer_text(display_response)
-    send_roamer_state("done")
+    send_roamer_text_and_state(display_response, "done")
     
     # 6. Store interaction in sqlite-vec memory for long-term recall
     if config.get("memory_enabled", True):

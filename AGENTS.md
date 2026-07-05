@@ -97,11 +97,17 @@ The Python query loop has explicit budgets in `~/.roamer/config.json`:
 - `max_tool_rounds`
 - `max_tool_calls_per_round`
 - `memory_enabled`
+- `stream_bubble_updates`
 
 If users report that a query never stops, inspect these budgets, the last
 printed `🐾 Tool Call:` line, and whether memory lookup/writeback is failing.
 The agent should always send either a final response or an error bubble before
 returning the roamer to `done`.
+
+Keep `stream_bubble_updates` false by default. Streaming partial chunks into the
+native bubble breaks Markdown/table formatting because partial responses are not
+complete Markdown documents yet. It is fine for stdout to stream while the
+bubble receives only the final formatted response.
 
 ## Safety and Diagnosis
 

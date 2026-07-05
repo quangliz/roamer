@@ -165,7 +165,8 @@ or store it in `~/.roamer/config.json`:
   "request_timeout_seconds": 30,
   "graph_recursion_limit": 8,
   "max_tool_rounds": 3,
-  "max_tool_calls_per_round": 4
+  "max_tool_calls_per_round": 4,
+  "stream_bubble_updates": false
 }
 ```
 
@@ -175,6 +176,9 @@ already exist.
 The loop-budget settings keep a query from leaving the roamer stuck in a
 thinking/loading state. If a query hits the budget or an API/tool error, the
 agent sends a final speech bubble and returns the roamer to the done animation.
+The terminal can still stream model output, but the speech bubble defaults to
+final-only updates so Markdown tables and other structured output are formatted
+only after the full response is available.
 
 To ask the agent directly:
 
