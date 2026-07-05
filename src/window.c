@@ -181,7 +181,7 @@ int window_init(RoamerWindow *w) {
 
 void window_run(RoamerWindow *w, Roamer *r) {
     int x11_fd = ConnectionNumber(w->dpy);
-    char buf[4096];
+    char buf[16384];
     int buf_len = 0;
 
     while (!g_quit) {

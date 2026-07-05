@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import argparse
 import json
+import re
 import subprocess
 from typing import Annotated, TypedDict
 from openai import OpenAI
@@ -117,6 +118,168 @@ def content_to_text(content) -> str:
         return "".join(parts)
     return "" if content is None else str(content)
 
+def strip_inline_markdown(text: str) -> str:
+    text = re.sub(r"`([^`]+)`", r"\1", text)
+    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
+    text = re.sub(r"__([^_]+)__", r"\1", text)
+    text = re.sub(r"~~([^~]+)~~", r"\1", text)
+    text = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", text)
+    text = re.sub(r"(?<!_)_([^_\n]+)_(?!_)", r"\1", text)
+    return text
+
+def display_width(text: str) -> int:
+    return sum(2 if ord(ch) >= 0x1100 else 1 for ch in text)
+
+def fit_display_width(text: str, width: int) -> str:
+    if display_width(text) <= width:
+        return text
+    if width <= 1:
+        return text[:width]
+    out = []
+    used = 0
+    for ch in text:
+        char_w = 2 if ord(ch) >= 0x1100 else 1
+        if used + char_w > width - 1:
+            break
+        out.append(ch)
+        used += char_w
+    return "".join(out) + "…"
+
+def pad_display_width(text: str, width: int) -> str:
+    return text + (" " * max(0, width - display_width(text)))
+
+def is_markdown_table_separator(line: str) -> bool:
+    stripped = line.strip()
+    return bool(re.match(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$", stripped))
+
+def parse_markdown_table_row(line: str):
+    stripped = line.strip()
+    if "|" not in stripped:
+        return None
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|"):
+        stripped = stripped[:-1]
+    cells = [strip_inline_markdown(cell.strip()) for cell in stripped.split("|")]
+    if len(cells) < 2:
+        return None
+    return cells
+
+def format_markdown_table(rows: list[list[str]]) -> list[str]:
+    if not rows:
+        return []
+    col_count = max(len(row) for row in rows)
+    normalized = [row + [""] * (col_count - len(row)) for row in rows]
+
+    if col_count >= 3 and len(normalized) >= 2:
+        headers = normalized[0]
+        formatted = []
+        for row in normalized[1:]:
+            title = row[0].strip()
+            if title:
+                formatted.append(title)
+            for idx in range(1, col_count):
+                header = headers[idx].strip() or f"Cột {idx + 1}"
+                value = row[idx].strip()
+                if value:
+                    formatted.append(f"  {header}: {value}")
+            formatted.append("")
+        while formatted and not formatted[-1]:
+            formatted.pop()
+        return formatted
+
+    if col_count == 2:
+        formatted = []
+        for row in normalized:
+            left = row[0].strip()
+            right = row[1].strip()
+            if left and right:
+                formatted.append(f"{left}: {right}")
+            elif left or right:
+                formatted.append(left or right)
+        return formatted
+
+    max_total_width = 44
+    min_col_width = 6
+    widths = []
+    for idx in range(col_count):
+        widths.append(max(min_col_width, max(display_width(row[idx]) for row in normalized)))
+
+    available = max_total_width - (3 * (col_count - 1))
+    if available < col_count * min_col_width:
+        available = col_count * min_col_width
+    while sum(widths) > available:
+        largest = max(range(col_count), key=lambda i: widths[i])
+        if widths[largest] <= min_col_width:
+            break
+        widths[largest] -= 1
+
+    formatted = []
+    for row in normalized:
+        cells = [
+            pad_display_width(fit_display_width(row[idx], widths[idx]), widths[idx])
+            for idx in range(col_count)
+        ]
+        formatted.append(" | ".join(cells).rstrip())
+    return formatted
+
+def markdown_to_display_text(text: str) -> str:
+    """Convert common Markdown into readable plain text for the tiny bubble UI."""
+    text = content_to_text(text)
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+
+    # Code fences keep their contents but drop Markdown fence syntax.
+    text = re.sub(r"```[^\n`]*\n?", "", text)
+    text = text.replace("```", "")
+
+    # Links/images: keep visible text, include URL only when it adds information.
+    text = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", r"\1", text)
+
+    def replace_link(match):
+        label = match.group(1).strip()
+        url = match.group(2).strip()
+        return label if not url or label == url else f"{label} ({url})"
+
+    text = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", replace_link, text)
+
+    text = strip_inline_markdown(text)
+
+    lines = []
+    raw_lines = text.split("\n")
+    idx = 0
+    while idx < len(raw_lines):
+        table_rows = []
+        start_idx = idx
+        while idx < len(raw_lines):
+            raw_table_line = raw_lines[idx]
+            if is_markdown_table_separator(raw_table_line):
+                idx += 1
+                continue
+            row = parse_markdown_table_row(raw_table_line)
+            if row is None:
+                break
+            table_rows.append(row)
+            idx += 1
+
+        if table_rows and idx > start_idx:
+            lines.extend(format_markdown_table(table_rows))
+            continue
+
+        raw_line = raw_lines[idx]
+        idx += 1
+        line = raw_line.rstrip()
+        if re.match(r"^\s{0,3}([-*_])(\s*\1){2,}\s*$", line):
+            continue
+        line = re.sub(r"^\s{0,3}#{1,6}\s+", "", line)
+        line = re.sub(r"^\s{0,3}>\s?", "", line)
+        line = re.sub(r"^(\s*)[-*+]\s+\[[ xX]\]\s+", r"\1- ", line)
+        line = re.sub(r"^(\s*)[-*+]\s+", r"\1- ", line)
+        lines.append(line)
+
+    text = "\n".join(lines)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
 def run_agent(query: str):
     config = load_config()
     api_key = get_api_key(config)
@@ -188,7 +351,7 @@ def run_agent(query: str):
                 
             if chunk.content:
                 partial_text = content_to_text(response.content)
-                send_roamer_text(partial_text)
+                send_roamer_text(markdown_to_display_text(partial_text))
                 print(content_to_text(chunk.content), end="", flush=True)
                 
         if response and content_to_text(response.content):
@@ -302,7 +465,8 @@ def run_agent(query: str):
         save_history(final_state["messages"])
 
     print(f"\n🐾 Response:\n{final_response}")
-    send_roamer_text(final_response)
+    display_response = markdown_to_display_text(final_response)
+    send_roamer_text(display_response)
     send_roamer_state("done")
     
     # 6. Store interaction in sqlite-vec memory for long-term recall
@@ -315,7 +479,7 @@ def run_agent(query: str):
     
     # Optional desktop notification for response
     try:
-        subprocess.run(["notify-send", "🐾 Clawd", final_response], timeout=3)
+        subprocess.run(["notify-send", "🐾 Clawd", display_response], timeout=3)
     except:
         pass
         

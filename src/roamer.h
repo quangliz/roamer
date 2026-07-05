@@ -86,7 +86,7 @@ typedef struct {
     int  sleep_z_frame;
 
     /* speech bubble */
-    char speech_text[1024];
+    char speech_text[4096];
     int  speech_active;
     int  speech_timer;
 } Roamer;

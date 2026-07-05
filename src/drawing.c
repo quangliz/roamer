@@ -385,19 +385,18 @@ static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, do
 }
 
 static PangoLayout *create_text_layout(cairo_t *cr, const char *text,
-                                       double max_width, int font_size,
-                                       int bold) {
+                                       double max_width, int font_size) {
     PangoLayout *layout = pango_cairo_create_layout(cr);
     PangoFontDescription *font = pango_font_description_new();
-    pango_font_description_set_family(font, "Sans");
+    pango_font_description_set_family(font, "DejaVu Sans Mono, monospace");
     pango_font_description_set_size(font, font_size * PANGO_SCALE);
-    pango_font_description_set_weight(font, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+    pango_font_description_set_weight(font, PANGO_WEIGHT_NORMAL);
     pango_layout_set_font_description(layout, font);
     pango_font_description_free(font);
 
     pango_layout_set_text(layout, text, -1);
     pango_layout_set_width(layout, (int)(max_width * PANGO_SCALE));
-    pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+    pango_layout_set_wrap(layout, PANGO_WRAP_CHAR);
     pango_layout_set_auto_dir(layout, TRUE);
     return layout;
 }
@@ -405,7 +404,7 @@ static PangoLayout *create_text_layout(cairo_t *cr, const char *text,
 static void get_wrapped_text_dimensions(cairo_t *cr, const char *text,
                                         double max_text_width,
                                         double *out_w, double *out_h) {
-    PangoLayout *layout = create_text_layout(cr, text, max_text_width, 12, 1);
+    PangoLayout *layout = create_text_layout(cr, text, max_text_width, 12);
     int w = 0, h = 0;
     pango_layout_get_pixel_size(layout, &w, &h);
     g_object_unref(layout);
@@ -416,7 +415,7 @@ static void get_wrapped_text_dimensions(cairo_t *cr, const char *text,
 static void draw_wrapped_text(cairo_t *cr, const char *text,
                               double x, double y, double max_width) {
     cairo_save(cr);
-    PangoLayout *layout = create_text_layout(cr, text, max_width, 12, 1);
+    PangoLayout *layout = create_text_layout(cr, text, max_width, 12);
     cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
     cairo_move_to(cr, x, y);
     pango_cairo_show_layout(cr, layout);
@@ -477,7 +476,7 @@ void roamer_get_speech_layout(cairo_t *cr, const Roamer *r, int screen_width,
 }
 
 static void draw_button_label(cairo_t *cr, const char *label, double x, double y) {
-    PangoLayout *layout = create_text_layout(cr, label, 90.0, 10, 1);
+    PangoLayout *layout = create_text_layout(cr, label, 90.0, 10);
     cairo_set_source_rgb(cr, 0.08, 0.12, 0.20);
     cairo_move_to(cr, x, y);
     pango_cairo_show_layout(cr, layout);
