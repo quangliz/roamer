@@ -75,13 +75,19 @@ Status: first pass implemented.
 
 ### M1: Central Tool Policy and Approvals
 
+Status: first pass implemented.
+
 - Move side-effect policy out of individual tools and into the harness.
-- Classify tools as read-only, local side effect, network side effect,
-  destructive, or sensitive-data access.
-- Require confirmation for risky shell commands, file writes, app launches,
-  clipboard writes, and broad network reads.
-- Surface approvals through the existing desktop UI first, then consider
-  socket-level approval messages if the native bubble grows controls.
+- Classify tools as read-only, side effect, network read, sensitive read,
+  variable shell execution, or unknown.
+- Require approval for side-effecting tools, sensitive reads, risky or
+  unclassified shell commands, sensitive file reads, local/internal page reads,
+  and unknown tools.
+- Support three approval modes: `on_request`, `auto`, and `reject`.
+- Surface approvals through `zenity` first, then terminal input, and fail closed
+  when no interactive approval path exists.
+- Follow-up: add socket-level approval messages and edit/resume semantics if the
+  native bubble grows controls.
 
 ### M2: Skills and Workflows
 

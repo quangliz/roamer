@@ -3,11 +3,15 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import os
+import shlex
+import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 try:
     from config import CONFIG_DIR
@@ -19,9 +23,11 @@ DEFAULT_PROJECT_DOC_FILENAMES = ["AGENTS.override.md", "AGENTS.md"]
 DEFAULT_PROJECT_DOC_MAX_BYTES = 24_000
 DEFAULT_TOOL_RESULT_MAX_CHARS = 8_000
 DEFAULT_TRACE_PREVIEW_CHARS = 1_000
+DEFAULT_TOOL_APPROVAL_MODE = "on_request"
+DEFAULT_TOOL_APPROVAL_TIMEOUT_SECONDS = 120
 
 TOOL_POLICY = {
-    "run_command": ("variable", "shell execution; dangerous patterns require confirmation inside the tool"),
+    "run_command": ("variable", "shell execution; risky or unclassified commands require harness approval"),
     "read_file": ("read", "local file read; avoid secrets unless directly relevant"),
     "write_file": ("side_effect", "creates or overwrites a local file"),
     "list_directory": ("read", "local directory listing"),
@@ -33,6 +39,115 @@ TOOL_POLICY = {
     "get_system_info": ("read", "reads local system utilization"),
     "web_search": ("network_read", "searches the web"),
     "read_web_page": ("network_read", "fetches a web page"),
+}
+
+READ_ONLY_SHELL_COMMANDS = {
+    "awk",
+    "cat",
+    "command",
+    "date",
+    "df",
+    "du",
+    "file",
+    "find",
+    "free",
+    "git",
+    "grep",
+    "head",
+    "id",
+    "ls",
+    "nl",
+    "pgrep",
+    "printf",
+    "ps",
+    "pwd",
+    "rg",
+    "sed",
+    "stat",
+    "tail",
+    "test",
+    "true",
+    "uname",
+    "uptime",
+    "wc",
+    "which",
+    "whoami",
+}
+
+READ_ONLY_GIT_SUBCOMMANDS = {
+    "branch",
+    "diff",
+    "grep",
+    "log",
+    "ls-files",
+    "rev-parse",
+    "show",
+    "status",
+}
+
+SHELL_RISK_PATTERNS = [
+    " rm ",
+    "rm -",
+    " rmdir ",
+    "sudo ",
+    "su ",
+    "shutdown",
+    "reboot",
+    "poweroff",
+    " dd ",
+    "mkfs",
+    "chmod",
+    "chown",
+    "kill ",
+    "pkill",
+    "curl ",
+    "wget ",
+    "nc ",
+    "ssh ",
+    "scp ",
+    "rsync ",
+    "git commit",
+    "git push",
+    "git reset",
+    "git clean",
+    "git restore",
+    "git checkout",
+    "git switch",
+    "pip install",
+    "apt ",
+    "apt-get",
+    "dnf ",
+    "npm install",
+    "pnpm install",
+    "yarn add",
+]
+
+SHELL_WRITE_TOKENS = [">", ">>", " 2>", "tee ", " xargs "]
+SHELL_CONTROL_TOKENS = ["&&", "||", ";", "|", "`", "$("]
+
+SENSITIVE_PATH_PARTS = {
+    ".aws",
+    ".config/openai",
+    ".docker",
+    ".gnupg",
+    ".kube",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    ".ssh",
+}
+
+SENSITIVE_PATH_NAMES = {
+    ".env",
+    ".env.local",
+    ".env.production",
+    "authorized_keys",
+    "credentials",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    "id_rsa",
+    "known_hosts",
 }
 
 
@@ -88,6 +203,9 @@ class HarnessSettings:
     project_doc_max_bytes: int = DEFAULT_PROJECT_DOC_MAX_BYTES
     tool_result_max_chars: int = DEFAULT_TOOL_RESULT_MAX_CHARS
     trace_preview_chars: int = DEFAULT_TRACE_PREVIEW_CHARS
+    tool_approval_mode: str = DEFAULT_TOOL_APPROVAL_MODE
+    tool_approval_timeout_seconds: int = DEFAULT_TOOL_APPROVAL_TIMEOUT_SECONDS
+    network_read_approval_required: bool = False
 
     @classmethod
     def from_config(cls, config: dict) -> "HarnessSettings":
@@ -116,7 +234,34 @@ class HarnessSettings:
                 "trace_preview_chars",
                 DEFAULT_TRACE_PREVIEW_CHARS,
             ),
+            tool_approval_mode=str(config.get("tool_approval_mode", DEFAULT_TOOL_APPROVAL_MODE)),
+            tool_approval_timeout_seconds=_config_int(
+                config,
+                "tool_approval_timeout_seconds",
+                DEFAULT_TOOL_APPROVAL_TIMEOUT_SECONDS,
+            ),
+            network_read_approval_required=_config_bool(
+                config,
+                "network_read_approval_required",
+                False,
+            ),
         )
+
+
+@dataclass
+class ToolPolicyDecision:
+    tool_name: str
+    risk: str
+    requires_approval: bool
+    reason: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "tool_name": self.tool_name,
+            "risk": self.risk,
+            "requires_approval": self.requires_approval,
+            "reason": self.reason,
+        }
 
 
 class RunTracer:
@@ -244,6 +389,177 @@ def _tool_policy_summary() -> str:
     for name, (risk, description) in TOOL_POLICY.items():
         lines.append(f"- {name}: {risk}; {description}.")
     return "\n".join(lines)
+
+
+def _shell_tokens(command: str) -> list[str]:
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return []
+
+
+def _shell_command_needs_approval(command: str) -> tuple[bool, str]:
+    normalized = " " + command.strip().lower() + " "
+    if not command.strip():
+        return True, "empty shell command"
+
+    for pattern in SHELL_RISK_PATTERNS:
+        if pattern in normalized:
+            return True, f"shell command matches risky pattern: {pattern.strip()}"
+
+    for token in SHELL_WRITE_TOKENS:
+        if token in normalized:
+            return True, f"shell command may write or fan out through: {token.strip()}"
+
+    for token in SHELL_CONTROL_TOKENS:
+        if token in command:
+            return True, f"compound shell command needs review because it contains: {token}"
+
+    tokens = _shell_tokens(command)
+    if not tokens:
+        return True, "shell command could not be parsed safely"
+
+    for token in tokens[1:]:
+        if token.startswith("-"):
+            continue
+        path_like = token.startswith(("~", "/", ".")) or "/" in token
+        if path_like or os.path.basename(token.lower()) in SENSITIVE_PATH_NAMES:
+            needs_approval, path_reason = _path_needs_approval(token)
+            if needs_approval:
+                return True, f"shell command references sensitive path: {path_reason}"
+
+    executable = os.path.basename(tokens[0])
+    if executable == "git":
+        subcommand = next((token for token in tokens[1:] if not token.startswith("-")), "")
+        if subcommand in READ_ONLY_GIT_SUBCOMMANDS:
+            return False, "read-only git command"
+        return True, f"git subcommand is not classified as read-only: {subcommand or 'unknown'}"
+
+    if executable in READ_ONLY_SHELL_COMMANDS:
+        return False, f"read-only shell command: {executable}"
+
+    return True, f"shell command is not classified as read-only: {executable}"
+
+
+def _path_needs_approval(path: str) -> tuple[bool, str]:
+    if not path:
+        return True, "path is empty"
+    expanded = os.path.expanduser(path)
+    lowered = expanded.lower()
+    name = os.path.basename(lowered)
+    if name in SENSITIVE_PATH_NAMES:
+        return True, f"path name looks sensitive: {name}"
+    for part in SENSITIVE_PATH_PARTS:
+        if f"/{part}/" in lowered or lowered.endswith(f"/{part}"):
+            return True, f"path is under a sensitive location: {part}"
+    return False, "path is not classified as sensitive"
+
+
+def _url_needs_approval(url: str) -> tuple[bool, str]:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme and parsed.scheme not in {"http", "https"}:
+        return True, f"URL scheme is not http/https: {parsed.scheme}"
+    if host in {"localhost", "127.0.0.1", "::1"}:
+        return True, "URL targets local host"
+    if host.endswith(".local") or host.endswith(".internal"):
+        return True, "URL host looks local or internal"
+    return False, "public web read"
+
+
+def evaluate_tool_call(tool_name: str, tool_args: Any, settings: HarnessSettings) -> ToolPolicyDecision:
+    risk, description = TOOL_POLICY.get(tool_name, ("unknown", "tool is not registered in the local policy"))
+    args = tool_args if isinstance(tool_args, dict) else {}
+
+    if tool_name == "run_command":
+        command = str(args.get("command", ""))
+        needs_approval, reason = _shell_command_needs_approval(command)
+        return ToolPolicyDecision(tool_name, risk, needs_approval, reason)
+
+    if tool_name == "read_file":
+        needs_approval, reason = _path_needs_approval(str(args.get("path", "")))
+        return ToolPolicyDecision(tool_name, risk, needs_approval, reason)
+
+    if tool_name == "read_web_page":
+        needs_approval, reason = _url_needs_approval(str(args.get("url", "")))
+        return ToolPolicyDecision(
+            tool_name,
+            risk,
+            needs_approval or settings.network_read_approval_required,
+            reason if not settings.network_read_approval_required else "network reads require approval by config",
+        )
+
+    if risk == "network_read":
+        return ToolPolicyDecision(
+            tool_name,
+            risk,
+            settings.network_read_approval_required,
+            "network reads require approval by config" if settings.network_read_approval_required else description,
+        )
+
+    if risk in {"side_effect", "sensitive_read", "unknown"}:
+        return ToolPolicyDecision(tool_name, risk, True, description)
+
+    return ToolPolicyDecision(tool_name, risk, False, description)
+
+
+def _approval_mode(settings: HarnessSettings) -> str:
+    mode = settings.tool_approval_mode.strip().lower().replace("-", "_")
+    if mode in {"prompt", "ask", "on_request", "onrequest"}:
+        return "on_request"
+    if mode in {"auto", "approve", "always"}:
+        return "auto"
+    if mode in {"reject", "deny", "never"}:
+        return "reject"
+    return DEFAULT_TOOL_APPROVAL_MODE
+
+
+def _approval_message(decision: ToolPolicyDecision, tool_args: Any, settings: HarnessSettings) -> str:
+    args_preview = preview_text(json.dumps(_json_safe(tool_args), ensure_ascii=False, indent=2), settings.trace_preview_chars)
+    return (
+        "Roamer wants to run a tool that needs approval.\n\n"
+        f"Tool: {decision.tool_name}\n"
+        f"Risk: {decision.risk}\n"
+        f"Reason: {decision.reason}\n\n"
+        f"Arguments:\n{args_preview}\n\n"
+        "Approve this tool call?"
+    )
+
+
+def request_tool_approval(decision: ToolPolicyDecision, tool_args: Any, settings: HarnessSettings) -> tuple[bool, str]:
+    if not decision.requires_approval:
+        return True, "not_required"
+
+    mode = _approval_mode(settings)
+    if mode == "auto":
+        return True, "auto_approved_by_config"
+    if mode == "reject":
+        return False, "rejected_by_config"
+
+    message = _approval_message(decision, tool_args, settings)
+    if os.environ.get("DISPLAY") and shutil.which("zenity"):
+        try:
+            result = subprocess.run(
+                [
+                    "zenity",
+                    "--question",
+                    "--title=Roamer Tool Approval",
+                    f"--text={message}",
+                    "--width=560",
+                    f"--timeout={settings.tool_approval_timeout_seconds}",
+                ],
+                timeout=settings.tool_approval_timeout_seconds + 5,
+            )
+            return result.returncode == 0, "zenity"
+        except Exception as e:
+            return False, f"zenity_error:{e}"
+
+    if sys.stdin.isatty():
+        print("\n" + message)
+        answer = input("Approve tool call? (yes/no): ")
+        return answer.strip().lower() in {"y", "yes"}, "tty"
+
+    return False, "no_interactive_approval_available"
 
 
 def build_harness_context(settings: HarnessSettings, cwd: str | None = None) -> str:

@@ -38,6 +38,7 @@ test: all
 	find agent scripts -type d -name __pycache__ -prune -exec rm -rf {} +
 	bash -n roamer-ask scripts/smoke.sh
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/roamerctl.py --help >/dev/null
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_harness_policy.py
 	./scripts/smoke.sh
 
 smoke: all

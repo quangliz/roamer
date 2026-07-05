@@ -22,7 +22,9 @@ from harness import (
     HarnessSettings,
     RunTracer,
     build_harness_context,
+    evaluate_tool_call,
     preview_text,
+    request_tool_approval,
     truncate_tool_result,
 )
 from tools import ALL_TOOLS, capture_and_analyze_screen
@@ -465,6 +467,34 @@ def run_agent(query: str):
                 tool_args = {"client_ref": client}
                 
             print(f"🐾 Tool Call: {tool_name}({tool_args})")
+            policy_decision = evaluate_tool_call(tool_name, tool_call["args"], harness_settings)
+            tracer.emit("tool_policy_decision", **policy_decision.as_dict())
+            approved, approval_source = request_tool_approval(
+                policy_decision,
+                tool_call["args"],
+                harness_settings,
+            )
+            tracer.emit(
+                "tool_approval_result",
+                name=tool_name,
+                approved=approved,
+                source=approval_source,
+            )
+            if not approved:
+                result_text = (
+                    "Tool call rejected by Roamer's harness policy. "
+                    f"Reason: {policy_decision.reason}. "
+                    "Ask the user for explicit permission or use a safer read-only approach."
+                )
+                tool_messages.append(
+                    ToolMessage(
+                        content=result_text,
+                        tool_call_id=tool_call["id"],
+                        name=tool_name
+                    )
+                )
+                continue
+
             tracer.emit("tool_call_start", name=tool_name, args=tool_call["args"])
             started = time.monotonic()
             

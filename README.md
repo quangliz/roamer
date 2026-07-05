@@ -171,6 +171,9 @@ or store it in `~/.roamer/config.json`:
   "max_tool_result_chars": 8000,
   "trace_enabled": true,
   "harness_context_enabled": true,
+  "tool_approval_mode": "on_request",
+  "tool_approval_timeout_seconds": 120,
+  "network_read_approval_required": false,
   "stream_bubble_updates": false
 }
 ```
@@ -193,6 +196,15 @@ Harness settings add observability and context control:
 - `project_doc_max_bytes` caps how much project guidance is loaded.
 - `max_tool_result_chars` truncates very large tool results before they are
   returned to the model.
+- `tool_approval_mode` controls approval-required tools:
+  - `on_request`: ask through `zenity` when available, otherwise terminal input,
+    and reject if no interactive approval path exists.
+  - `auto`: approve policy-gated tool calls automatically. Use only in trusted
+    environments.
+  - `reject`: fail closed without prompting.
+- `network_read_approval_required` makes web search/page-read tools require
+  approval too. By default, ordinary network reads are allowed, while local or
+  internal URLs still require approval.
 
 Traces may include prompts, tool names/arguments, and short result previews, so
 treat `~/.roamer/traces/` as local diagnostic data.
@@ -277,6 +289,12 @@ harness lives in `docs/harness-roadmap.md`.
 - `agent/harness.py` provides the first agent harness primitives: workspace
   context gathering, project guidance loading, per-run JSONL tracing, and
   tool-result truncation.
+- The agent now evaluates every tool call through a central policy before
+  execution. Side-effecting tools, sensitive reads, risky shell commands,
+  sensitive file reads, local/internal page reads, and unknown tools require
+  approval or fail closed depending on `tool_approval_mode`.
+- `scripts/check_harness_policy.py` exercises the policy layer as part of
+  `make test`.
 
 If `DISPLAY` is not set, the live X11 smoke test is skipped instead of failing.
 That keeps non-graphical validation useful while still exercising the real event

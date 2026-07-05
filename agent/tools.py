@@ -5,31 +5,9 @@ import requests
 import re
 from langchain_core.tools import tool
 
-def confirm_command(command: str) -> bool:
-    dangerous = ["rm ", "sudo ", "shutdown", "reboot", "poweroff", "dd ", "mkfs", "> /dev", "chmod", "chown"]
-    if any(p in command for p in dangerous):
-        try:
-            # Pop up a GUI warning dialog
-            res = subprocess.run([
-                "zenity", "--question",
-                "--title=🐾 Roamer Safety Gate",
-                f"--text=The agent wants to run a potentially dangerous command:\n\n{command}\n\nAllow execution?",
-                "--width=400"
-            ])
-            return res.returncode == 0
-        except FileNotFoundError:
-            # CLI fallback
-            print(f"\n⚠️ DANGEROUS COMMAND REQUESTED: {command}")
-            ans = input("Allow execution? (yes/no): ")
-            return ans.lower().strip() in ["yes", "y"]
-    return True
-
 @tool
 def run_command(command: str) -> str:
     """Execute a bash command in the user's shell and return stdout/stderr."""
-    if not confirm_command(command):
-        return "Error: Command execution rejected by user for safety."
-        
     try:
         res = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=15)
         out = res.stdout or ""

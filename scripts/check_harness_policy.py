@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+import os
+import sys
+import tempfile
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT_DIR)
+
+from agent.config import DEFAULT_CONFIG
+from agent.harness import (
+    HarnessSettings,
+    RunTracer,
+    build_harness_context,
+    evaluate_tool_call,
+    request_tool_approval,
+    truncate_tool_result,
+)
+
+
+def decision(tool_name, args, settings):
+    return evaluate_tool_call(tool_name, args, settings)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as trace_dir:
+        config = dict(DEFAULT_CONFIG)
+        config["trace_dir"] = trace_dir
+        settings = HarnessSettings.from_config(config)
+
+        tracer = RunTracer(settings)
+        tracer.emit("test_event", ok=True)
+        assert tracer.path and os.path.exists(tracer.path)
+
+        context = build_harness_context(settings, ROOT_DIR)
+        assert "Harness operating model" in context
+        assert "Local tool policy hints" in context
+
+        assert not decision("run_command", {"command": "ls -la"}, settings).requires_approval
+        assert not decision("run_command", {"command": "git status --short"}, settings).requires_approval
+        assert decision("run_command", {"command": "git reset --hard"}, settings).requires_approval
+        assert decision("run_command", {"command": "ls && touch created"}, settings).requires_approval
+        assert decision("run_command", {"command": "cat ~/.ssh/id_rsa"}, settings).requires_approval
+
+        assert not decision("read_file", {"path": "README.md"}, settings).requires_approval
+        assert decision("read_file", {"path": "~/.ssh/id_rsa"}, settings).requires_approval
+        assert decision("read_file", {"path": ".env"}, settings).requires_approval
+
+        assert decision("write_file", {"path": "note.txt", "content": "hi"}, settings).requires_approval
+        assert decision("open_app", {"app_name": "firefox"}, settings).requires_approval
+        assert decision("get_clipboard", {}, settings).requires_approval
+        assert decision("set_clipboard", {"text": "hi"}, settings).requires_approval
+        assert decision("capture_and_analyze_screen", {}, settings).requires_approval
+
+        assert not decision("web_search", {"query": "agent harness"}, settings).requires_approval
+        assert not decision("read_web_page", {"url": "https://example.com"}, settings).requires_approval
+        assert decision("read_web_page", {"url": "http://localhost:8000"}, settings).requires_approval
+
+        auto_config = dict(config)
+        auto_config["tool_approval_mode"] = "auto"
+        auto_settings = HarnessSettings.from_config(auto_config)
+        write_decision = decision("write_file", {"path": "note.txt", "content": "hi"}, auto_settings)
+        approved, source = request_tool_approval(write_decision, {"path": "note.txt"}, auto_settings)
+        assert approved and source == "auto_approved_by_config"
+
+        reject_config = dict(config)
+        reject_config["tool_approval_mode"] = "reject"
+        reject_settings = HarnessSettings.from_config(reject_config)
+        write_decision = decision("write_file", {"path": "note.txt", "content": "hi"}, reject_settings)
+        approved, source = request_tool_approval(write_decision, {"path": "note.txt"}, reject_settings)
+        assert not approved and source == "rejected_by_config"
+
+        shortened, truncated = truncate_tool_result("x" * 20000, 8000)
+        assert truncated and len(shortened) <= 8000
+        tiny, tiny_truncated = truncate_tool_result("x" * 20000, 20)
+        assert tiny_truncated and len(tiny) <= 20
+
+    print("harness policy checks passed")
+
+
+if __name__ == "__main__":
+    main()
