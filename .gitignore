@@ -2,3 +2,5 @@ venv/
 .env
 *.o
 __pycache__/
+build/
+roamer

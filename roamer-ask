@@ -1,0 +1,90 @@
+#!/bin/bash
+# Collect user query using PyQt, zenity, or CLI.
+
+# Get current dir
+DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
+
+# Use venv python if available (installed or local), fallback to system python
+if [ -f "$DIR/../venv/bin/python" ]; then
+    PYTHON="$DIR/../venv/bin/python"
+elif [ -f "$DIR/venv/bin/python" ]; then
+    PYTHON="$DIR/venv/bin/python"
+else
+    PYTHON="python3"
+fi
+
+# Resolve gui_input script path
+if [ -f "$DIR/../agent/gui_input.py" ]; then
+    GUI_SCRIPT="$DIR/../agent/gui_input.py"
+else
+    GUI_SCRIPT="$DIR/agent/gui_input.py"
+fi
+
+BACKEND="auto"
+if [ "${1:-}" = "--backend" ] && [ -n "${2:-}" ]; then
+    BACKEND="$2"
+fi
+if [ -n "${ROAMER_INPUT_BACKEND:-}" ]; then
+    BACKEND="$ROAMER_INPUT_BACKEND"
+fi
+
+qt_available() {
+    [ -f "$GUI_SCRIPT" ] || return 1
+    "$PYTHON" - <<'PY' >/dev/null 2>&1
+from PyQt5.QtWidgets import QApplication
+PY
+}
+
+ask_qt() {
+    qt_available || return 1
+    QUERY=$("$PYTHON" "$GUI_SCRIPT")
+    return $?
+}
+
+ask_zenity() {
+    command -v zenity >/dev/null 2>&1 || return 1
+    QUERY=$(zenity --entry --title="Ask Clawd" --text="What would you like me to do?" --width=420)
+    status=$?
+    if [ "$status" -eq 1 ]; then
+        QUERY=""
+        return 0
+    fi
+    return "$status"
+}
+
+ask_cli() {
+    echo -n "Ask Clawd: "
+    read -r QUERY
+}
+
+QUERY=""
+case "$BACKEND" in
+    qt)
+        ask_qt || exit 1
+        ;;
+    zenity)
+        ask_zenity || exit 1
+        ;;
+    cli)
+        ask_cli
+        ;;
+    auto)
+        ask_zenity || ask_qt || ask_cli
+        ;;
+    *)
+        echo "Unknown input backend: $BACKEND" >&2
+        echo "Use: auto, qt, zenity, or cli" >&2
+        exit 2
+        ;;
+esac
+
+if [ -n "$QUERY" ]; then
+    # Resolve agent script path
+    if [ -f "$DIR/../agent/agent.py" ]; then
+        AGENT_SCRIPT="$DIR/../agent/agent.py"
+    else
+        AGENT_SCRIPT="$DIR/agent/agent.py"
+    fi
+    
+    $PYTHON "$AGENT_SCRIPT" --query "$QUERY"
+fi
