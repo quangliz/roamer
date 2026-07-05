@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import subprocess
+import unicodedata
 from typing import Annotated, TypedDict
 from openai import OpenAI
 
@@ -128,7 +129,12 @@ def strip_inline_markdown(text: str) -> str:
     return text
 
 def display_width(text: str) -> int:
-    return sum(2 if ord(ch) >= 0x1100 else 1 for ch in text)
+    width = 0
+    for ch in text:
+        if unicodedata.combining(ch):
+            continue
+        width += 2 if unicodedata.east_asian_width(ch) in ("F", "W") else 1
+    return width
 
 def fit_display_width(text: str, width: int) -> str:
     if display_width(text) <= width:
@@ -170,42 +176,13 @@ def format_markdown_table(rows: list[list[str]]) -> list[str]:
         return []
     col_count = max(len(row) for row in rows)
     normalized = [row + [""] * (col_count - len(row)) for row in rows]
-
-    if col_count >= 3 and len(normalized) >= 2:
-        headers = normalized[0]
-        formatted = []
-        for row in normalized[1:]:
-            title = row[0].strip()
-            if title:
-                formatted.append(title)
-            for idx in range(1, col_count):
-                header = headers[idx].strip() or f"Cột {idx + 1}"
-                value = row[idx].strip()
-                if value:
-                    formatted.append(f"  {header}: {value}")
-            formatted.append("")
-        while formatted and not formatted[-1]:
-            formatted.pop()
-        return formatted
-
-    if col_count == 2:
-        formatted = []
-        for row in normalized:
-            left = row[0].strip()
-            right = row[1].strip()
-            if left and right:
-                formatted.append(f"{left}: {right}")
-            elif left or right:
-                formatted.append(left or right)
-        return formatted
-
-    max_total_width = 44
-    min_col_width = 6
+    max_total_width = 88
+    min_col_width = 8
     widths = []
     for idx in range(col_count):
         widths.append(max(min_col_width, max(display_width(row[idx]) for row in normalized)))
 
-    available = max_total_width - (3 * (col_count - 1))
+    available = max_total_width - ((3 * col_count) + 1)
     if available < col_count * min_col_width:
         available = col_count * min_col_width
     while sum(widths) > available:
@@ -214,13 +191,22 @@ def format_markdown_table(rows: list[list[str]]) -> list[str]:
             break
         widths[largest] -= 1
 
-    formatted = []
+    def border(left: str, middle: str, right: str) -> str:
+        return left + middle.join("─" * (width + 2) for width in widths) + right
+
+    def row_line(row: list[str]) -> str:
+        cells = []
+        for idx in range(col_count):
+            cell = fit_display_width(row[idx].strip(), widths[idx])
+            cells.append(" " + pad_display_width(cell, widths[idx]) + " ")
+        return "│" + "│".join(cells) + "│"
+
+    formatted = [border("┌", "┬", "┐")]
     for row in normalized:
-        cells = [
-            pad_display_width(fit_display_width(row[idx], widths[idx]), widths[idx])
-            for idx in range(col_count)
-        ]
-        formatted.append(" | ".join(cells).rstrip())
+        formatted.append(row_line(row))
+        if row is normalized[0] and len(normalized) > 1:
+            formatted.append(border("├", "┼", "┤"))
+    formatted.append(border("└", "┴", "┘"))
     return formatted
 
 def markdown_to_display_text(text: str) -> str:

@@ -432,6 +432,11 @@ void roamer_get_speech_layout(cairo_t *cr, const Roamer *r, int screen_width,
 
     double text_w = 0, text_h = 0;
     double max_text_w = 350.0;
+    if (screen_width > 0) {
+        max_text_w = screen_width - 60.0;
+        if (max_text_w < 350.0) max_text_w = 350.0;
+        if (max_text_w > 760.0) max_text_w = 760.0;
+    }
     get_wrapped_text_dimensions(cr, r->speech_text, max_text_w, &text_w, &text_h);
 
     double bubble_w = text_w + 28.0;
