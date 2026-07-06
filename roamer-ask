@@ -23,7 +23,7 @@ fi
 usage() {
     cat >&2 <<'EOF'
 Usage: roamer-ask [--backend auto|qt|zenity|cli] [--mode chat|assist|act] [--choose-mode]
-       roamer-ask --harness-status|--tool-policy|--skills|--mcp-tools|--recent-traces|--context-health|--work-brief|--session-recap
+       roamer-ask --harness-status|--tool-policy|--skills|--mcp-tools|--workspace-diff|--recent-traces|--context-health|--work-brief|--session-recap
        roamer-ask --compact-history
        roamer-ask --commands
 
@@ -63,7 +63,7 @@ while [ "$#" -gt 0 ]; do
             CHOOSE_MODE="1"
             shift
             ;;
-        --harness-status|--tool-policy|--skills|--mcp-tools|--recent-traces|--context-health|--work-brief|--session-recap|--compact-history|--commands)
+        --harness-status|--tool-policy|--skills|--mcp-tools|--workspace-diff|--recent-traces|--context-health|--work-brief|--session-recap|--compact-history|--commands)
             if [ -n "$ACTION" ]; then
                 echo "Only one quick action can be used at a time" >&2
                 usage
@@ -144,6 +144,7 @@ Read-only:
 - /policy or /permissions: show tool policy and approvals
 - /skills: list available workflow skills
 - /mcp or /mcp-tools: list configured MCP tools
+- /diff: show git status and workspace diff
 - /traces or /runs: show recent trace health
 - /good [note]: mark the latest trace as pass
 - /bad [note]: mark the latest trace as fail
@@ -200,6 +201,7 @@ set_query_action() {
         /policy|/tool-policy|/permissions) QUERY_ACTION_ARGS=("--tool-policy") ;;
         /skills) QUERY_ACTION_ARGS=("--skills") ;;
         /mcp|/mcp-tools) QUERY_ACTION_ARGS=("--mcp-tools") ;;
+        /diff|/workspace-diff) QUERY_ACTION_ARGS=("--workspace-diff") ;;
         /traces|/recent-traces|/runs) QUERY_ACTION_ARGS=("--recent-traces") ;;
         /good) QUERY_ACTION_ARGS=("--feedback-latest" "--feedback-rating" "pass") ;;
         "/good "*) QUERY_ACTION_ARGS=("--feedback-latest" "--feedback-rating" "pass" "--feedback-note" "${1:6}") ;;

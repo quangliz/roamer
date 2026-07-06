@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -21,7 +22,12 @@ from agent.harness import (
     skill_metadata_for_path,
     truncate_tool_result,
 )
-from agent.status_report import format_harness_status, format_skills_report, format_tool_policy_report
+from agent.status_report import (
+    format_harness_status,
+    format_skills_report,
+    format_tool_policy_report,
+    format_workspace_diff_report,
+)
 
 
 def decision(tool_name, args, settings):
@@ -81,6 +87,7 @@ def main():
         assert not decision("context_health_check", {}, settings).requires_approval
         assert not decision("tool_policy_report", {}, settings).requires_approval
         assert not decision("skills_report", {}, settings).requires_approval
+        assert not decision("workspace_diff", {}, settings).requires_approval
         assert not decision("recent_traces", {}, settings).requires_approval
         assert decision("apply_work_brief_proposal", {"proposal_json_path": ""}, settings).requires_approval
         assert not decision("harness_status", {}, settings).requires_approval
@@ -174,6 +181,7 @@ def main():
         assert "`run_command`: variable" in policy_report
         assert "`tool_policy_report`: read; approval=no" in policy_report
         assert "`skills_report`: read; approval=no" in policy_report
+        assert "`workspace_diff`: read; approval=no" in policy_report
         assert "`mcp.docs.search`: network_read" in policy_report
         assert "`mcp.unknown.bad_risk`: unknown" in policy_report
         assert "Unlisted external tools are treated as variable/unknown" in policy_report
@@ -184,6 +192,45 @@ def main():
         assert "`research-with-citations`" in skills_report
         assert "`workspace-brief`" in skills_report
         assert "full SKILL.md instructions are loaded progressively" in skills_report
+
+        diff_report = format_workspace_diff_report(ROOT_DIR)
+        assert "# Roamer Workspace Diff" in diff_report
+        assert "## Status" in diff_report
+        assert "## Diff Preview" in diff_report
+        assert "This report is read-only" in diff_report
+
+        with tempfile.TemporaryDirectory() as repo:
+            subprocess.run(
+                ["git", "init"],
+                cwd=repo,
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            tracked_path = os.path.join(repo, "tracked.txt")
+            with open(tracked_path, "w", encoding="utf-8") as f:
+                f.write("before\n")
+            subprocess.run(["git", "add", "tracked.txt"], cwd=repo, check=True)
+            subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "user.email=roamer@example.test",
+                    "-c",
+                    "user.name=Roamer Test",
+                    "commit",
+                    "-m",
+                    "initial",
+                ],
+                cwd=repo,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            with open(tracked_path, "w", encoding="utf-8") as f:
+                f.write("after\n")
+            diff_report_with_unstaged = format_workspace_diff_report(repo)
+            assert " M tracked.txt" in diff_report_with_unstaged
+            assert "- Git root:" in diff_report_with_unstaged
 
         auto_config = dict(config)
         auto_config["tool_approval_mode"] = "auto"

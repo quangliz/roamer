@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from typing import Any
 
 try:
@@ -90,6 +91,102 @@ def _format_policy_rows(policy: dict[str, tuple[str, str]], settings: HarnessSet
         approval = _approval_for_risk(risk, settings)
         rows.append(f"- `{name}`: {risk}; approval={approval}; {description}")
     return rows
+
+
+def _run_git(args: list[str], cwd: str) -> tuple[int, str, str]:
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except Exception as e:
+        return 1, "", str(e)
+    return result.returncode, result.stdout.rstrip("\n"), result.stderr.strip()
+
+
+def _text_block(text: str, empty: str = "none") -> list[str]:
+    body = text.rstrip("\n")
+    if not body.strip():
+        body = empty
+    return ["```text", body, "```"]
+
+
+def _truncate_text(text: str, max_chars: int) -> tuple[str, bool]:
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text, False
+    suffix = "\n[workspace diff truncated]"
+    return text[: max(0, max_chars - len(suffix))].rstrip() + suffix, True
+
+
+def format_workspace_diff_report(cwd: str | None = None, max_diff_chars: int = 12_000) -> str:
+    cwd = cwd or os.getcwd()
+    root_status, root, root_error = _run_git(["rev-parse", "--show-toplevel"], cwd)
+    if root_status != 0 or not root:
+        return "\n".join(
+            [
+                "# Roamer Workspace Diff",
+                "",
+                f"- CWD: {cwd}",
+                "- Git repository: not found",
+                f"- Error: {root_error or 'git rev-parse failed'}",
+                "",
+                "This report is read-only and does not call the model.",
+            ]
+        )
+
+    _, branch, _ = _run_git(["branch", "--show-current"], root)
+    _, status, _ = _run_git(["status", "--short", "--untracked-files=all"], root)
+    _, unstaged_stat, _ = _run_git(["diff", "--stat"], root)
+    _, staged_stat, _ = _run_git(["diff", "--cached", "--stat"], root)
+    _, unstaged_diff, _ = _run_git(["diff", "--find-renames"], root)
+    _, staged_diff, _ = _run_git(["diff", "--cached", "--find-renames"], root)
+    _, untracked, _ = _run_git(["ls-files", "--others", "--exclude-standard"], root)
+    diff_text = "\n\n".join(part for part in [staged_diff, unstaged_diff] if part.strip())
+    diff_preview, truncated = _truncate_text(diff_text, max_diff_chars)
+
+    lines = [
+        "# Roamer Workspace Diff",
+        "",
+        "## Repository",
+        f"- CWD: {cwd}",
+        f"- Git root: {root}",
+        f"- Branch: {branch or 'unknown'}",
+        "",
+        "## Status",
+        *_text_block(status, "clean"),
+        "",
+        "## Diff Stat",
+        "Staged:",
+        *_text_block(staged_stat),
+        "",
+        "Unstaged:",
+        *_text_block(unstaged_stat),
+        "",
+        "## Diff Preview",
+        *_text_block(diff_preview, "no tracked diff"),
+    ]
+    if truncated:
+        lines.extend(["", "- Diff preview was truncated; run `git diff` for the full patch."])
+    lines.extend(["", "## Untracked Files"])
+    if untracked:
+        for path in untracked.splitlines()[:80]:
+            lines.append(f"- {path}")
+        if len(untracked.splitlines()) > 80:
+            lines.append(f"- ... +{len(untracked.splitlines()) - 80} more")
+    else:
+        lines.append("- none")
+    lines.extend(
+        [
+            "",
+            "## Notes",
+            "- This report is read-only and does not call the model.",
+            "- Untracked file contents are listed by path only to keep the report bounded.",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def format_tool_policy_report(config: dict) -> str:

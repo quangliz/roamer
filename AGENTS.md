@@ -142,11 +142,12 @@ is unavailable, state that limitation and proceed from local evidence.
   `roamer-ask --backend <name>`, `ROAMER_RUN_MODE=chat|assist|act`,
   `roamer-ask --mode <name>`, `ROAMER_CHOOSE_MODE=1`, and
   `roamer-ask --choose-mode`. It also exposes read-only quick actions:
-  `--harness-status`, `--tool-policy`, `--skills`, `--mcp-tools`, `--recent-traces`,
-  `--context-health`, `--work-brief`, `--session-recap`, and `--commands`,
+  `--harness-status`, `--tool-policy`, `--skills`, `--mcp-tools`,
+  `--workspace-diff`, `--recent-traces`, `--context-health`, `--work-brief`,
+  `--session-recap`, and `--commands`,
   plus prompt slash commands `/status`, `/policy`, `/permissions`, `/skills`,
-  `/mcp`, `/mcp-tools`, `/traces`, `/runs`, `/health`, `/work`, `/recap`,
-  `/help`, and `/commands`.
+  `/mcp`, `/mcp-tools`, `/diff`, `/traces`, `/runs`, `/health`, `/work`,
+  `/recap`, `/help`, and `/commands`.
   User-explicit prompt
   commands `/good [note]`, `/bad [note]`, and `/feedback pass|fail [note]`
   attach feedback only to the latest trace. User-explicit prompt command

@@ -317,6 +317,7 @@ ROAMER_CHOOSE_MODE=1 ./roamer-ask
 ./roamer-ask --tool-policy
 ./roamer-ask --skills
 ./roamer-ask --mcp-tools
+./roamer-ask --workspace-diff
 ./roamer-ask --recent-traces
 ./roamer-ask --context-health
 ./roamer-ask --work-brief
@@ -332,8 +333,8 @@ for a single turn. The status, tool-policy, recent-traces, context-health,
 skills, work-brief, session-recap, and commands quick actions do not open the
 prompt UI or call the model. From the normal prompt, `/status`, `/policy`,
 `/permissions`, `/skills`, `/mcp`, `/mcp-tools`, `/traces`, `/runs`,
-`/health`, `/work`, `/recap`, `/help`, and `/commands` run local quick actions
-and mirror the result to the speech bubble when the roamer socket is available.
+`/diff`, `/health`, `/work`, `/recap`, `/help`, and `/commands` run local quick
+actions and mirror the result to the speech bubble when the roamer socket is available.
 Prompt commands `/good [note]`,
 `/bad [note]`, and `/feedback pass|fail [note]` label the latest trace for the
 improvement loop. Prompt command `/compact` compacts older chat history into
@@ -380,6 +381,7 @@ python3 agent/agent.py --tool-policy
 python3 agent/agent.py --skills
 python3 agent/agent.py --mcp-tools
 python3 agent/agent.py --mcp-tools docs
+python3 agent/agent.py --workspace-diff
 python3 agent/agent.py --clear-work-brief
 python3 agent/agent.py --recent-traces
 python3 agent/agent.py --feedback-latest --feedback-rating pass --feedback-note "Helpful answer"
@@ -446,6 +448,10 @@ matches that workflow.
 `--mcp-tools` and prompt commands `/mcp` or `/mcp-tools` list configured MCP
 server tools without calling the model, giving the user a quick integration
 diagnostic before asking Roamer to use an external system.
+`workspace_diff`, `--workspace-diff`, and `/diff` show git status, diff stats,
+a capped tracked diff preview, and untracked file paths without calling the
+model. This gives the user a Codex-style workspace review surface before asking
+Roamer for a plan, recap, or review.
 When `context_health_in_prompt` is enabled, those warnings are added to the run
 prompt only when issues are present, so Roamer can ask for clarification or
 suggest a brief refresh at the right moment.

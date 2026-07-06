@@ -23,7 +23,12 @@ from context_state import (
 )
 from mcp_client import call_mcp_tool_from_config, list_mcp_tools_from_config
 from memory import add_memory, forget_memory as delete_memory, format_memory_list, list_memories as recent_memories
-from status_report import format_harness_status, format_skills_report, format_tool_policy_report
+from status_report import (
+    format_harness_status,
+    format_skills_report,
+    format_tool_policy_report,
+    format_workspace_diff_report,
+)
 from trace_eval import format_recent_trace_summary
 
 @tool
@@ -343,6 +348,14 @@ def skills_report() -> str:
         return f"Error listing skills: {e}"
 
 @tool
+def workspace_diff() -> str:
+    """Show current git status, diff stats, tracked diff preview, and untracked file paths."""
+    try:
+        return format_workspace_diff_report()
+    except Exception as e:
+        return f"Error checking workspace diff: {e}"
+
+@tool
 def recent_traces(limit: int = 5) -> str:
     """Summarize recent Roamer traces without calling the model or executing tools."""
     try:
@@ -568,6 +581,7 @@ ALL_TOOLS = [
     harness_status,
     tool_policy_report,
     skills_report,
+    workspace_diff,
     recent_traces,
     apply_work_brief_proposal,
     list_mcp_tools,

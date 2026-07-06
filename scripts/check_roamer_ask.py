@@ -40,6 +40,7 @@ def main():
         assert "--recent-traces" in help_result.stdout
         assert "--skills" in help_result.stdout
         assert "--mcp-tools" in help_result.stdout
+        assert "--workspace-diff" in help_result.stdout
         assert "--compact-history" in help_result.stdout
 
         invalid_result = run([launcher, "--backend", "cli", "--mode", "launch"])
@@ -65,6 +66,11 @@ def main():
         assert quick_mcp_tools.returncode == 0, quick_mcp_tools.stdout
         assert '"--mcp-tools"' in quick_mcp_tools.stdout
         assert "Ask Clawd:" not in quick_mcp_tools.stdout
+
+        quick_diff = run([launcher, "--workspace-diff"])
+        assert quick_diff.returncode == 0, quick_diff.stdout
+        assert '"--workspace-diff"' in quick_diff.stdout
+        assert "Ask Clawd:" not in quick_diff.stdout
 
         quick_traces = run([launcher, "--recent-traces"])
         assert quick_traces.returncode == 0, quick_traces.stdout
@@ -149,6 +155,11 @@ def main():
         slash_mcp_tools = run([launcher, "--backend", "cli"], input="/mcp-tools\n")
         assert slash_mcp_tools.returncode == 0, slash_mcp_tools.stdout
         assert '"--mcp-tools"' in slash_mcp_tools.stdout
+
+        slash_diff = run([launcher, "--backend", "cli"], input="/diff\n")
+        assert slash_diff.returncode == 0, slash_diff.stdout
+        assert '"--workspace-diff"' in slash_diff.stdout
+        assert '"--query"' not in slash_diff.stdout
 
         slash_traces = run([launcher, "--backend", "cli"], input="/traces\n")
         assert slash_traces.returncode == 0, slash_traces.stdout
@@ -282,6 +293,11 @@ def main():
         assert slash_chat_mcp_text.returncode == 0, slash_chat_mcp_text.stdout
         assert '"--query", "/mcp", "--mode", "chat"' in slash_chat_mcp_text.stdout
         assert '"--mcp-tools"' not in slash_chat_mcp_text.stdout
+
+        slash_chat_diff_text = run([launcher, "--backend", "cli"], input="/chat /diff\n")
+        assert slash_chat_diff_text.returncode == 0, slash_chat_diff_text.stdout
+        assert '"--query", "/diff", "--mode", "chat"' in slash_chat_diff_text.stdout
+        assert '"--workspace-diff"' not in slash_chat_diff_text.stdout
 
         slash_chat_traces_text = run([launcher, "--backend", "cli"], input="/chat /traces\n")
         assert slash_chat_traces_text.returncode == 0, slash_chat_traces_text.stdout

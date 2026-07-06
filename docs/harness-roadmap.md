@@ -130,6 +130,9 @@ Status: first pass implemented.
 - Add `--mcp-tools`, `/mcp`, and `/mcp-tools` as a read-only integration
   catalog, matching Codex-style MCP inspection before the model uses external
   tools.
+- Add `--workspace-diff`, `workspace_diff`, and `/diff` as a read-only
+  workspace review surface for git status, diff stats, tracked diff previews,
+  and untracked file paths.
 - Add explicit run modes: `chat` disables tool binding for pure Q&A, `assist`
   is the default work-support loop, and `act` is a tool-forward mode that still
   honors harness policy and approvals.

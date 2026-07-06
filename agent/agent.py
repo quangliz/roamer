@@ -63,7 +63,12 @@ from trace_eval import (
     load_trace,
 )
 from mcp_client import list_mcp_tools_from_config
-from status_report import format_harness_status, format_skills_report, format_tool_policy_report
+from status_report import (
+    format_harness_status,
+    format_skills_report,
+    format_tool_policy_report,
+    format_workspace_diff_report,
+)
 import socket
 
 
@@ -1051,6 +1056,7 @@ if __name__ == "__main__":
     parser.add_argument("--tool-policy", action="store_true", help="Report local and external tool risk classes and approval behavior")
     parser.add_argument("--skills", action="store_true", help="List discovered Roamer skills/workflows without calling the model")
     parser.add_argument("--mcp-tools", nargs="?", const="", help="List tools exposed by configured MCP servers without calling the model")
+    parser.add_argument("--workspace-diff", action="store_true", help="Show current git status and diff without calling the model")
     parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
     parser.add_argument("--recent-traces", action="store_true", help="Summarize recent Roamer traces without calling the model")
     parser.add_argument("--trace-retrospective", nargs="*", help="Evaluate multiple JSONL traces, or omit paths to use recent traces")
@@ -1183,6 +1189,8 @@ if __name__ == "__main__":
         print(format_skills_report(load_config()))
     elif args.mcp_tools is not None:
         print(list_mcp_tools_from_config(load_config(), server_name=(args.mcp_tools or "").strip()))
+    elif args.workspace_diff:
+        print(format_workspace_diff_report())
     elif args.trace_report:
         events = load_trace(args.trace_report)
         issues = evaluate_trace_events(events)
