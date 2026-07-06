@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def run(cmd, **kwargs):
+    return subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kwargs)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        install_dir = os.path.join(tmp, ".roamer")
+        bin_dir = os.path.join(install_dir, "bin")
+        agent_dir = os.path.join(install_dir, "agent")
+        os.makedirs(bin_dir)
+        os.makedirs(agent_dir)
+
+        launcher = os.path.join(bin_dir, "roamer-ask")
+        shutil.copy2(os.path.join(ROOT_DIR, "roamer-ask"), launcher)
+
+        fake_agent = os.path.join(agent_dir, "agent.py")
+        with open(fake_agent, "w", encoding="utf-8") as f:
+            f.write(
+                "import json, sys\n"
+                "print(json.dumps(sys.argv[1:]))\n"
+            )
+
+        help_result = run([launcher, "--help"])
+        assert help_result.returncode == 0, help_result.stdout
+        assert "--mode chat|assist|act" in help_result.stdout
+        assert "--choose-mode" in help_result.stdout
+
+        invalid_result = run([launcher, "--backend", "cli", "--mode", "launch"])
+        assert invalid_result.returncode == 2, invalid_result.stdout
+        assert "Unknown run mode" in invalid_result.stdout
+
+        quick_status = run([launcher, "--harness-status"])
+        assert quick_status.returncode == 0, quick_status.stdout
+        assert '"--harness-status"' in quick_status.stdout
+        assert "Ask Clawd:" not in quick_status.stdout
+
+        quick_work = run([launcher, "--work-brief"])
+        assert quick_work.returncode == 0, quick_work.stdout
+        assert '"--work-brief"' in quick_work.stdout
+
+        conflicting_actions = run([launcher, "--harness-status", "--context-health"])
+        assert conflicting_actions.returncode == 2, conflicting_actions.stdout
+        assert "Only one quick action" in conflicting_actions.stdout
+
+        explicit = run(
+            [launcher, "--mode", "chat", "--backend", "cli"],
+            input="Think with me\n",
+        )
+        assert explicit.returncode == 0, explicit.stdout
+        assert '"--query", "Think with me", "--mode", "chat"' in explicit.stdout
+
+        env = os.environ.copy()
+        env["ROAMER_INPUT_BACKEND"] = "cli"
+        env["ROAMER_RUN_MODE"] = "act"
+        from_env = run([launcher], env=env, input="Do the thing\n")
+        assert from_env.returncode == 0, from_env.stdout
+        assert '"--query", "Do the thing", "--mode", "act"' in from_env.stdout
+
+        no_mode = run([launcher, "--backend", "cli"], input="Default mode\n")
+        assert no_mode.returncode == 0, no_mode.stdout
+        assert '"--mode"' not in no_mode.stdout
+
+        chosen = run([launcher, "--backend", "cli", "--choose-mode"], input="chat\nThink safely\n")
+        assert chosen.returncode == 0, chosen.stdout
+        assert '"--query", "Think safely", "--mode", "chat"' in chosen.stdout
+
+        slash_status = run([launcher, "--backend", "cli"], input="/status\n")
+        assert slash_status.returncode == 0, slash_status.stdout
+        assert '"--harness-status"' in slash_status.stdout
+        assert '"--query"' not in slash_status.stdout
+
+        slash_health = run([launcher, "--backend", "cli"], input="/health\n")
+        assert slash_health.returncode == 0, slash_health.stdout
+        assert '"--context-health"' in slash_health.stdout
+
+        slash_work = run([launcher, "--backend", "cli"], input="/work\n")
+        assert slash_work.returncode == 0, slash_work.stdout
+        assert '"--work-brief"' in slash_work.stdout
+
+        env_choose = os.environ.copy()
+        env_choose["ROAMER_INPUT_BACKEND"] = "cli"
+        env_choose["ROAMER_CHOOSE_MODE"] = "1"
+        env_choose["ROAMER_RUN_MODE"] = "act"
+        defaulted = run([launcher], env=env_choose, input="\nUse default act\n")
+        assert defaulted.returncode == 0, defaulted.stdout
+        assert '"--query", "Use default act", "--mode", "act"' in defaulted.stdout
+
+    print("roamer-ask checks passed")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

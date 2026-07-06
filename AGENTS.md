@@ -138,9 +138,13 @@ is unavailable, state that limitation and proceed from local evidence.
   contents, and open applications. Preserve the confirmation flow for risky
   commands and be careful when expanding tool permissions.
 - `roamer-ask` must work both from the repository layout and from the installed
-  `~/.roamer/bin` layout. It supports `ROAMER_INPUT_BACKEND=auto|qt|zenity|cli`
-  and `roamer-ask --backend <name>`; preserve fallback behavior when changing
-  the prompt UI.
+  `~/.roamer/bin` layout. It supports `ROAMER_INPUT_BACKEND=auto|qt|zenity|cli`,
+  `roamer-ask --backend <name>`, `ROAMER_RUN_MODE=chat|assist|act`,
+  `roamer-ask --mode <name>`, `ROAMER_CHOOSE_MODE=1`, and
+  `roamer-ask --choose-mode`. It also exposes read-only quick actions:
+  `--harness-status`, `--context-health`, and `--work-brief`, plus prompt slash
+  commands `/status`, `/health`, and `/work`; preserve fallback behavior when
+  changing the prompt UI.
 
 ## Editing Guidelines
 

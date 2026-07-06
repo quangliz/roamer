@@ -309,7 +309,22 @@ available, then PyQt, then terminal input. You can force a backend:
 ROAMER_INPUT_BACKEND=zenity ./roamer-ask
 ROAMER_INPUT_BACKEND=cli ./roamer-ask
 ./roamer-ask --backend qt
+ROAMER_RUN_MODE=chat ./roamer-ask
+./roamer-ask --backend cli --mode act
+ROAMER_CHOOSE_MODE=1 ./roamer-ask
+./roamer-ask --backend cli --choose-mode
+./roamer-ask --harness-status
+./roamer-ask --context-health
+./roamer-ask --work-brief
 ```
+
+`roamer-ask` uses `default_run_mode` unless `ROAMER_RUN_MODE` or `--mode`
+selects `chat`, `assist`, or `act` for that prompt. Use
+`ROAMER_CHOOSE_MODE=1` or `--choose-mode` to pick the mode from the prompt UI
+for a single turn. The status, context-health, and work-brief quick actions do
+not open the prompt UI or call the model. From the normal prompt, `/status`,
+`/health`, and `/work` run those same local quick actions and mirror the result
+to the speech bubble when the roamer socket is available.
 
 To bypass the query UI:
 

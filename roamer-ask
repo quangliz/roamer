@@ -20,12 +20,167 @@ else
     GUI_SCRIPT="$DIR/agent/gui_input.py"
 fi
 
+usage() {
+    cat >&2 <<'EOF'
+Usage: roamer-ask [--backend auto|qt|zenity|cli] [--mode chat|assist|act] [--choose-mode]
+       roamer-ask --harness-status|--context-health|--work-brief
+
+Environment:
+  ROAMER_INPUT_BACKEND=auto|qt|zenity|cli
+  ROAMER_RUN_MODE=chat|assist|act
+  ROAMER_CHOOSE_MODE=1
+EOF
+}
+
 BACKEND="auto"
-if [ "${1:-}" = "--backend" ] && [ -n "${2:-}" ]; then
-    BACKEND="$2"
-fi
+MODE="${ROAMER_RUN_MODE:-}"
+CHOOSE_MODE="${ROAMER_CHOOSE_MODE:-}"
+ACTION=""
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --backend)
+            if [ -z "${2:-}" ]; then
+                echo "Missing value for --backend" >&2
+                usage
+                exit 2
+            fi
+            BACKEND="$2"
+            shift 2
+            ;;
+        --mode)
+            if [ -z "${2:-}" ]; then
+                echo "Missing value for --mode" >&2
+                usage
+                exit 2
+            fi
+            MODE="$2"
+            shift 2
+            ;;
+        --choose-mode)
+            CHOOSE_MODE="1"
+            shift
+            ;;
+        --harness-status|--context-health|--work-brief)
+            if [ -n "$ACTION" ]; then
+                echo "Only one quick action can be used at a time" >&2
+                usage
+                exit 2
+            fi
+            ACTION="$1"
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            usage
+            exit 2
+            ;;
+    esac
+done
+
 if [ -n "${ROAMER_INPUT_BACKEND:-}" ]; then
     BACKEND="$ROAMER_INPUT_BACKEND"
+fi
+
+resolve_agent_script() {
+    if [ -f "$DIR/../agent/agent.py" ]; then
+        AGENT_SCRIPT="$DIR/../agent/agent.py"
+    else
+        AGENT_SCRIPT="$DIR/agent/agent.py"
+    fi
+}
+
+send_bubble_text() {
+    TEXT="$1" "$PYTHON" - <<'PY' >/dev/null 2>&1 || true
+import os
+import socket
+
+text = os.environ.get("TEXT", "")
+socket_path = os.path.expanduser("~/.roamer/roamer.sock")
+if not text or not os.path.exists(socket_path):
+    raise SystemExit(0)
+
+if len(text) > 3500:
+    text = text[:3497].rstrip() + "..."
+
+payload = "TEXT " + text.encode("utf-8").hex() + "\nSTATE done\n"
+client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+try:
+    client.settimeout(1.0)
+    client.connect(socket_path)
+    client.sendall(payload.encode("utf-8"))
+finally:
+    client.close()
+PY
+}
+
+run_quick_action() {
+    resolve_agent_script
+    OUTPUT=$($PYTHON "$AGENT_SCRIPT" "$1")
+    status=$?
+    if [ -n "$OUTPUT" ]; then
+        printf '%s\n' "$OUTPUT"
+        send_bubble_text "$OUTPUT"
+    fi
+    return "$status"
+}
+
+query_action() {
+    case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+        /status|/harness-status) echo "--harness-status" ;;
+        /health|/context-health) echo "--context-health" ;;
+        /work|/work-brief) echo "--work-brief" ;;
+        *) return 1 ;;
+    esac
+}
+
+is_truthy() {
+    case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+        1|true|yes|on) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+mode_values() {
+    case "$MODE" in
+        chat) echo "chat|assist|act" ;;
+        act) echo "act|assist|chat" ;;
+        *) echo "assist|chat|act" ;;
+    esac
+}
+
+parse_mode_result() {
+    RESULT="$1"
+    FIRST_LINE="${RESULT%%$'\n'*}"
+    if [[ "$FIRST_LINE" == __ROAMER_MODE__=* ]]; then
+        MODE="${FIRST_LINE#__ROAMER_MODE__=}"
+        if [[ "$RESULT" == *$'\n'* ]]; then
+            QUERY="${RESULT#*$'\n'}"
+        else
+            QUERY=""
+        fi
+    else
+        QUERY="$RESULT"
+    fi
+}
+
+case "$MODE" in
+    ""|chat|assist|act)
+        ;;
+    *)
+        echo "Unknown run mode: $MODE" >&2
+        usage
+        exit 2
+        ;;
+esac
+
+if [ -n "$ACTION" ]; then
+    run_quick_action "$ACTION"
+    exit $?
 fi
 
 qt_available() {
@@ -37,12 +192,35 @@ PY
 
 ask_qt() {
     qt_available || return 1
+    if is_truthy "$CHOOSE_MODE"; then
+        if [ -n "$MODE" ]; then
+            RESULT=$("$PYTHON" "$GUI_SCRIPT" --choose-mode --mode "$MODE")
+        else
+            RESULT=$("$PYTHON" "$GUI_SCRIPT" --choose-mode)
+        fi
+        status=$?
+        parse_mode_result "$RESULT"
+        return "$status"
+    fi
     QUERY=$("$PYTHON" "$GUI_SCRIPT")
     return $?
 }
 
 ask_zenity() {
     command -v zenity >/dev/null 2>&1 || return 1
+    if is_truthy "$CHOOSE_MODE"; then
+        RESULT=$(zenity --forms --title="Ask Clawd" --text="What would you like me to do?" \
+            --add-combo="Mode" --combo-values="$(mode_values)" \
+            --add-entry="Question" --width=480)
+        status=$?
+        if [ "$status" -eq 1 ]; then
+            QUERY=""
+            return 0
+        fi
+        MODE="${RESULT%%|*}"
+        QUERY="${RESULT#*|}"
+        return "$status"
+    fi
     QUERY=$(zenity --entry --title="Ask Clawd" --text="What would you like me to do?" --width=420)
     status=$?
     if [ "$status" -eq 1 ]; then
@@ -53,6 +231,19 @@ ask_zenity() {
 }
 
 ask_cli() {
+    if is_truthy "$CHOOSE_MODE"; then
+        DEFAULT_MODE="$MODE"
+        if [ -z "$DEFAULT_MODE" ]; then
+            DEFAULT_MODE="assist"
+        fi
+        echo -n "Mode [${DEFAULT_MODE}] (chat/assist/act): "
+        read -r SELECTED_MODE
+        if [ -n "$SELECTED_MODE" ]; then
+            MODE="$SELECTED_MODE"
+        else
+            MODE="$DEFAULT_MODE"
+        fi
+    fi
     echo -n "Ask Clawd: "
     read -r QUERY
 }
@@ -73,18 +264,22 @@ case "$BACKEND" in
         ;;
     *)
         echo "Unknown input backend: $BACKEND" >&2
-        echo "Use: auto, qt, zenity, or cli" >&2
+        usage
         exit 2
         ;;
 esac
 
 if [ -n "$QUERY" ]; then
-    # Resolve agent script path
-    if [ -f "$DIR/../agent/agent.py" ]; then
-        AGENT_SCRIPT="$DIR/../agent/agent.py"
-    else
-        AGENT_SCRIPT="$DIR/agent/agent.py"
+    if ACTION_FROM_QUERY=$(query_action "$QUERY"); then
+        run_quick_action "$ACTION_FROM_QUERY"
+        exit $?
     fi
-    
-    $PYTHON "$AGENT_SCRIPT" --query "$QUERY"
+
+    resolve_agent_script
+
+    if [ -n "$MODE" ]; then
+        $PYTHON "$AGENT_SCRIPT" --query "$QUERY" --mode "$MODE"
+    else
+        $PYTHON "$AGENT_SCRIPT" --query "$QUERY"
+    fi
 fi

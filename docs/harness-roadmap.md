@@ -121,6 +121,12 @@ Status: first pass implemented.
 - Add explicit run modes: `chat` disables tool binding for pure Q&A, `assist`
   is the default work-support loop, and `act` is a tool-forward mode that still
   honors harness policy and approvals.
+- Expose launcher-level control-plane shortcuts in `roamer-ask` for harness
+  status, context health, and work brief without opening the query prompt or
+  calling the model.
+- Route prompt slash commands `/status`, `/health`, and `/work` to those same
+  local control-plane actions and mirror the output to the native bubble when
+  the socket is available.
 
 ### M1: Central Tool Policy and Approvals
 
