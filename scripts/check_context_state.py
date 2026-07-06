@@ -59,6 +59,8 @@ def main():
         assert "Link: Roadmap -> docs/harness-roadmap.md" in proposal
         assert "--add-work-task 'Add CLI smoke coverage'" in proposal
         assert "Completed task notes were detected" in proposal
+        no_infer = context_state.propose_work_brief_updates("A plain answer with no markers.", infer_focus=False)
+        assert not context_state.work_brief_proposal_has_updates(no_infer)
 
         context_state.add_work_item("task", "Keep one open task for health checks.", status="open")
         health = context_state.evaluate_context_health(max_open_tasks=0)
@@ -84,6 +86,24 @@ def main():
         assert "Compacted conversation summary" in prompt_context
         assert "user turn 3" in prompt_context
         assert "Working notes" in prompt_context
+
+        proposal_path = os.path.join(tmp, "proposal.md")
+        config = {
+            "work_brief_auto_proposal_enabled": True,
+            "work_brief_proposal_path": proposal_path,
+        }
+        assert agent.maybe_write_turn_work_brief_proposal(config, "hello", "Plain answer.") == ""
+        assert not os.path.exists(proposal_path)
+        written = agent.maybe_write_turn_work_brief_proposal(
+            config,
+            "plan release",
+            "task: Run final validation\ndecision: Keep proposal review-only",
+        )
+        assert written == proposal_path
+        with open(proposal_path, "r", encoding="utf-8") as f:
+            proposal_file = f.read()
+        assert "Task: Run final validation" in proposal_file
+        assert "Decision: Keep proposal review-only" in proposal_file
 
         cleared = context_state.clear_working_notes()
         assert cleared == 2

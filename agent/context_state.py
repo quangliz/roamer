@@ -210,7 +210,7 @@ def _parse_link_value(value):
     return "reference", value.strip()
 
 
-def propose_work_brief_updates(source_text, current_brief=None):
+def propose_work_brief_updates(source_text, current_brief=None, infer_focus=True):
     text = _trim_text(source_text, MAX_PROPOSAL_SOURCE_CHARS)
     proposals = {
         "focus": "",
@@ -259,7 +259,7 @@ def propose_work_brief_updates(source_text, current_brief=None):
             if target:
                 proposals["links"].append({"label": label or "reference", "target": target})
 
-    if not proposals["focus"]:
+    if infer_focus and not proposals["focus"]:
         for raw_line in reversed(text.splitlines()):
             line = raw_line.strip()
             if line and len(line) <= MAX_WORK_ITEM_CHARS:
@@ -271,8 +271,19 @@ def propose_work_brief_updates(source_text, current_brief=None):
     return proposals
 
 
-def format_work_brief_proposal(source_text, current_brief=None):
-    proposal = propose_work_brief_updates(source_text, current_brief=current_brief)
+def work_brief_proposal_has_updates(proposal):
+    return bool(
+        proposal.get("focus")
+        or proposal.get("tasks")
+        or proposal.get("done_tasks")
+        or proposal.get("blockers")
+        or proposal.get("decisions")
+        or proposal.get("links")
+    )
+
+
+def format_work_brief_proposal(source_text, current_brief=None, infer_focus=True):
+    proposal = propose_work_brief_updates(source_text, current_brief=current_brief, infer_focus=infer_focus)
     lines = [
         "# Roamer Work Brief Proposal",
         "",
@@ -297,7 +308,7 @@ def format_work_brief_proposal(source_text, current_brief=None):
             lines.append(f"- {label}: {item}")
     for item in proposal.get("links", []):
         lines.append(f"- Link: {item['label']} -> {item['target']}")
-    if len(lines) == 10:
+    if not work_brief_proposal_has_updates(proposal):
         lines.append("- No structured markers found. Add lines like `focus:`, `task:`, `blocker:`, `decision:`, or `link:`.")
 
     lines.extend(["", "## Apply Commands", ""])

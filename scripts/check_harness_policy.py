@@ -36,6 +36,8 @@ def main():
 
         context = build_harness_context(settings, ROOT_DIR)
         assert "Harness operating model" in context
+        assert "Work-support loop" in context
+        assert "propose_work_brief_update" in context
         assert "Local tool policy hints" in context
         assert "Available local skills" in context
         assert "research-with-citations" in context

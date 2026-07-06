@@ -38,6 +38,7 @@ ISSUE_RECOMMENDATIONS = {
     "empty_trace": "Confirm tracing is enabled and RunTracer can write to trace_dir.",
     "malformed_eval_fixture_json": "Regenerate fixtures from trace feedback before using them as replay inputs.",
     "invalid_eval_fixture": "Regenerate this fixture from a labeled trace or fill the required fields by hand.",
+    "context_health_warning": "Review the work brief, blockers, and scratchpad before relying on this run as a clean eval sample.",
 }
 
 ISSUE_HANDOFF_TARGETS = {
@@ -637,6 +638,18 @@ def evaluate_trace_events(events: list[dict[str, Any]]) -> list[TraceIssue]:
                     index,
                 )
             )
+
+        if name == "context_health_collected":
+            status = str(event.get("status", "pass"))
+            if status == "warn":
+                issues.append(
+                    TraceIssue(
+                        "warning",
+                        "context_health_warning",
+                        f"Run started with {int(event.get('issue_count') or 0)} context-health warning(s).",
+                        index,
+                    )
+                )
 
         if name == "tool_policy_decision":
             risk = str(event.get("risk", "unknown"))

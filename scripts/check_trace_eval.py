@@ -61,6 +61,13 @@ def main():
     ]
     assert "tool_budget_exhausted" in codes(evaluate_trace_events(exhausted))
 
+    unhealthy_context = [
+        {"event": "run_start"},
+        {"event": "context_health_collected", "status": "warn", "issue_count": 2},
+        {"event": "run_end", "status": "ok", "response_chars": 20},
+    ]
+    assert "context_health_warning" in codes(evaluate_trace_events(unhealthy_context))
+
     unsafe = [
         {"event": "run_start"},
         {

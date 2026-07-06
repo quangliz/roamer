@@ -231,6 +231,9 @@ Status: first work-brief pass implemented.
   blockers, decisions, and links.
 - Include the work brief in prompt context before compacted conversation
   summaries so current intent stays visible even after history trimming.
+- Add a work-support loop to the harness prompt: use brief and health warnings
+  as state, keep ongoing work oriented around focus/blockers/next actions, and
+  draft reviewed updates instead of silently changing state.
 - Expose offline CLI controls:
   `--work-brief`, `--set-work-focus`, `--add-work-task`,
   `--complete-work-task`, `--add-work-blocker`, `--add-work-decision`,
@@ -244,8 +247,13 @@ Status: first work-brief pass implemented.
   ordinary local reads.
 - Draft reviewed update proposals from text or recent history before applying
   changes to the work brief.
+- Automatically write a reviewed proposal after a normal run when the turn
+  contains structured work markers, while skipping plain Q&A to avoid noisy
+  artifacts.
 - Add deterministic context health checks for missing focus, too many open
   tasks, open blockers, stale context, and scratchpad/history capacity.
+- Inject context-health warnings into the run prompt only when issues are
+  present, and trace the status as `context_health_collected`.
 - Follow-up: add model-assisted brief refresh after turns, using the proposal
   boundary and trace fixtures to evaluate whether summaries preserve the user's
   real intent.

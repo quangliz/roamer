@@ -180,6 +180,8 @@ or store it in `~/.roamer/config.json`:
   "eval_fixtures_path": "~/.roamer/eval_fixtures.jsonl",
   "harness_handoff_path": "~/.roamer/harness_handoff.md",
   "work_brief_proposal_path": "~/.roamer/work_brief_proposal.md",
+  "work_brief_auto_proposal_enabled": true,
+  "context_health_in_prompt": true,
   "harness_context_enabled": true,
   "tool_approval_mode": "on_request",
   "tool_approval_timeout_seconds": 120,
@@ -214,6 +216,11 @@ Harness settings add observability and context control:
 - `harness_handoff_path` stores a Markdown handoff generated from recent
   trace, feedback, and fixture evidence.
 - `work_brief_proposal_path` stores reviewed work-brief update proposals.
+- `work_brief_auto_proposal_enabled` writes a reviewed proposal after a run
+  only when the query or response contains structured work markers such as
+  `task:`, `blocker:`, `decision:`, `link:`, or Markdown task boxes.
+- `context_health_in_prompt` adds context-health warnings to the model prompt
+  when the current work context has blockers, missing focus, or other drift.
 - `harness_context_enabled` adds a workspace summary and nearby
   `AGENTS.override.md`/`AGENTS.md` guidance to the model prompt.
 - `project_doc_max_bytes` caps how much project guidance is loaded.
@@ -346,9 +353,14 @@ links, and is included in the prompt before compacted history. The agent can use
 `propose_work_brief_update` and `--propose-work-brief` draft reviewed updates
 from text or recent history without applying them; the output includes the
 commands to apply after inspection.
+When `work_brief_auto_proposal_enabled` is true, Roamer also writes that
+proposal after a normal query if structured work markers appear in the turn.
 `context_health_check` and `--context-health` report missing focus, too many
 open tasks, blockers, stale context, and full scratchpads before those issues
 quietly degrade future answers.
+When `context_health_in_prompt` is enabled, those warnings are added to the run
+prompt only when issues are present, so Roamer can ask for clarification or
+suggest a brief refresh at the right moment.
 
 Trace reports are offline harness evals. They inspect a JSONL trace for loop
 budget exhaustion, missing final responses, unsafe tool-policy decisions,
@@ -461,6 +473,10 @@ harness lives in `docs/harness-roadmap.md`.
 - `agent/harness.py` provides the first agent harness primitives: workspace
   context gathering, project guidance loading, per-run JSONL tracing, and
   tool-result truncation.
+- The harness prompt includes a work-support loop so Roamer treats the work
+  brief and context-health warnings as state, keeps ongoing help oriented around
+  focus/blockers/next actions, and drafts reviewed updates before mutating
+  short-term context.
 - The agent now evaluates every tool call through a central policy before
   execution. Side-effecting tools, sensitive reads, risky shell commands,
   sensitive file reads, local/internal page reads, and unknown tools require

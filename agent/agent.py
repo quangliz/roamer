@@ -26,13 +26,16 @@ from context_state import (
     append_history_summary,
     clear_work_brief,
     clear_working_notes,
+    evaluate_context_health,
     format_context_health_report,
     format_context_state_for_prompt,
     format_work_brief,
     format_work_brief_proposal,
     format_working_notes,
+    propose_work_brief_updates,
     set_work_focus,
     update_work_item,
+    work_brief_proposal_has_updates,
 )
 from trace_eval import (
     append_trace_feedback,
@@ -253,6 +256,39 @@ def load_history_records(max_records: int = 8) -> list[dict]:
 
 def format_history_records_for_proposal(records: list[dict]) -> str:
     return "\n".join(f"{item.get('role', 'message')}: {item.get('content', '')}" for item in records)
+
+
+def maybe_write_turn_work_brief_proposal(config: dict, query: str, final_response: str, tracer=None) -> str:
+    if not config_bool(config, "work_brief_auto_proposal_enabled", True):
+        if tracer:
+            tracer.emit("work_brief_proposal_skipped", reason="disabled")
+        return ""
+
+    source_text = "\n".join([
+        "User query:",
+        query,
+        "",
+        "Assistant response:",
+        final_response,
+    ])
+    current_brief = format_work_brief()
+    proposal_data = propose_work_brief_updates(source_text, current_brief=current_brief, infer_focus=False)
+    if not work_brief_proposal_has_updates(proposal_data):
+        if tracer:
+            tracer.emit("work_brief_proposal_skipped", reason="no_structured_updates")
+        return ""
+
+    output_path = os.path.expanduser(config.get("work_brief_proposal_path", "~/.roamer/work_brief_proposal.md"))
+    output_dir = os.path.dirname(output_path)
+    if output_dir:
+        os.makedirs(output_dir, exist_ok=True)
+    proposal = format_work_brief_proposal(source_text, current_brief=current_brief, infer_focus=False)
+    with open(output_path, "w", encoding="utf-8") as f:
+        f.write(proposal)
+        f.write("\n")
+    if tracer:
+        tracer.emit("work_brief_proposal_written", path=output_path, chars=len(proposal))
+    return output_path
 
 def strip_inline_markdown(text: str) -> str:
     text = re.sub(r"`([^`]+)`", r"\1", text)
@@ -498,6 +534,21 @@ def run_agent(query: str):
         enabled=bool(working_context),
         chars=len(working_context),
     )
+    context_health = evaluate_context_health()
+    context_health_context = ""
+    context_health_issues = context_health.get("issues", [])
+    if config_bool(config, "context_health_in_prompt", True) and context_health_issues:
+        context_health_context = (
+            "Context health report:\n"
+            + format_context_health_report(context_health)
+            + "\nUse these warnings to decide whether to ask a clarifying question, resolve a blocker, or refresh the work brief before continuing."
+        )
+    tracer.emit(
+        "context_health_collected",
+        status=context_health.get("status", "pass"),
+        issue_count=len(context_health_issues),
+        chars=len(context_health_context),
+    )
 
     mcp_context = ""
     if config_bool(config, "mcp_catalog_enabled", True) and config.get("mcp_servers"):
@@ -523,7 +574,14 @@ def run_agent(query: str):
         enabled=bool(harness_context),
         chars=len(harness_context),
     )
-    prompt_parts = [config["system_prompt"], harness_context, working_context, mcp_context, memory_context]
+    prompt_parts = [
+        config["system_prompt"],
+        harness_context,
+        working_context,
+        context_health_context,
+        mcp_context,
+        memory_context,
+    ]
     system_prompt = "\n\n".join(part.strip() for part in prompt_parts if part and part.strip())
     
     # 3. Define LangGraph nodes
@@ -785,6 +843,13 @@ def run_agent(query: str):
     print(f"\n🐾 Response:\n{final_response}")
     display_response = markdown_to_display_text(final_response)
     send_roamer_text_and_state(display_response, "done")
+
+    try:
+        proposal_path = maybe_write_turn_work_brief_proposal(config, query, final_response, tracer=tracer)
+        if proposal_path:
+            print(f"🐾 Work brief proposal: {proposal_path}")
+    except Exception as e:
+        tracer.emit("work_brief_proposal_error", error=str(e))
     
     # 6. Store interaction in sqlite-vec memory for long-term recall
     if config.get("memory_enabled", True):
