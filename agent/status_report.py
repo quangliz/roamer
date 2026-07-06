@@ -143,6 +143,43 @@ def format_tool_policy_report(config: dict) -> str:
     return "\n".join(lines)
 
 
+def format_skills_report(config: dict) -> str:
+    settings = HarnessSettings.from_config(config)
+    skills = discover_skills(settings)
+    lines = [
+        "# Roamer Skills",
+        "",
+        "## Runtime",
+        f"- Skills enabled: {_enabled(settings.skills_enabled)}",
+        f"- Discovered skills: {len(skills)}",
+        f"- Metadata budget: {settings.skill_metadata_max_bytes} bytes",
+        "",
+        "## Skill Directories",
+    ]
+    if settings.skill_dirs:
+        lines.extend(f"- {_path_status(path)}" for path in settings.skill_dirs)
+    else:
+        lines.append("- none")
+
+    lines.extend(["", "## Available Skills"])
+    if skills:
+        for skill in skills:
+            lines.append(f"- `{skill.name}`: {skill.description}")
+            lines.append(f"  Path: {skill.path}")
+    else:
+        lines.append("- none")
+
+    lines.extend(
+        [
+            "",
+            "## Notes",
+            "- This report is read-only and does not call the model.",
+            "- It lists skill metadata only; full SKILL.md instructions are loaded progressively when relevant.",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def format_harness_status(config: dict, cwd: str | None = None) -> str:
     settings = HarnessSettings.from_config(config)
     cwd = cwd or os.getcwd()

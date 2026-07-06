@@ -38,6 +38,7 @@ def main():
         assert "--session-recap" in help_result.stdout
         assert "--commands" in help_result.stdout
         assert "--recent-traces" in help_result.stdout
+        assert "--skills" in help_result.stdout
 
         invalid_result = run([launcher, "--backend", "cli", "--mode", "launch"])
         assert invalid_result.returncode == 2, invalid_result.stdout
@@ -52,6 +53,11 @@ def main():
         assert quick_policy.returncode == 0, quick_policy.stdout
         assert '"--tool-policy"' in quick_policy.stdout
         assert "Ask Clawd:" not in quick_policy.stdout
+
+        quick_skills = run([launcher, "--skills"])
+        assert quick_skills.returncode == 0, quick_skills.stdout
+        assert '"--skills"' in quick_skills.stdout
+        assert "Ask Clawd:" not in quick_skills.stdout
 
         quick_traces = run([launcher, "--recent-traces"])
         assert quick_traces.returncode == 0, quick_traces.stdout
@@ -118,6 +124,11 @@ def main():
         assert slash_permissions.returncode == 0, slash_permissions.stdout
         assert '"--tool-policy"' in slash_permissions.stdout
 
+        slash_skills = run([launcher, "--backend", "cli"], input="/skills\n")
+        assert slash_skills.returncode == 0, slash_skills.stdout
+        assert '"--skills"' in slash_skills.stdout
+        assert '"--query"' not in slash_skills.stdout
+
         slash_traces = run([launcher, "--backend", "cli"], input="/traces\n")
         assert slash_traces.returncode == 0, slash_traces.stdout
         assert '"--recent-traces"' in slash_traces.stdout
@@ -126,6 +137,23 @@ def main():
         slash_runs = run([launcher, "--backend", "cli"], input="/runs\n")
         assert slash_runs.returncode == 0, slash_runs.stdout
         assert '"--recent-traces"' in slash_runs.stdout
+
+        slash_good = run([launcher, "--backend", "cli"], input="/good Nice answer\n")
+        assert slash_good.returncode == 0, slash_good.stdout
+        assert '"--feedback-latest", "--feedback-rating", "pass", "--feedback-note", "Nice answer"' in slash_good.stdout
+        assert '"--query"' not in slash_good.stdout
+
+        slash_bad = run([launcher, "--backend", "cli"], input="/bad Missed context\n")
+        assert slash_bad.returncode == 0, slash_bad.stdout
+        assert '"--feedback-latest", "--feedback-rating", "fail", "--feedback-note", "Missed context"' in slash_bad.stdout
+
+        slash_feedback_pass = run([launcher, "--backend", "cli"], input="/feedback pass Helpful\n")
+        assert slash_feedback_pass.returncode == 0, slash_feedback_pass.stdout
+        assert '"--feedback-latest", "--feedback-rating", "pass", "--feedback-note", "Helpful"' in slash_feedback_pass.stdout
+
+        slash_feedback_fail = run([launcher, "--backend", "cli"], input="/feedback fail Wrong tool\n")
+        assert slash_feedback_fail.returncode == 0, slash_feedback_fail.stdout
+        assert '"--feedback-latest", "--feedback-rating", "fail", "--feedback-note", "Wrong tool"' in slash_feedback_fail.stdout
 
         slash_health = run([launcher, "--backend", "cli"], input="/health\n")
         assert slash_health.returncode == 0, slash_health.stdout
@@ -219,10 +247,20 @@ def main():
         assert '"--query", "/policy", "--mode", "chat"' in slash_chat_policy_text.stdout
         assert '"--tool-policy"' not in slash_chat_policy_text.stdout
 
+        slash_chat_skills_text = run([launcher, "--backend", "cli"], input="/chat /skills\n")
+        assert slash_chat_skills_text.returncode == 0, slash_chat_skills_text.stdout
+        assert '"--query", "/skills", "--mode", "chat"' in slash_chat_skills_text.stdout
+        assert '"--skills"' not in slash_chat_skills_text.stdout
+
         slash_chat_traces_text = run([launcher, "--backend", "cli"], input="/chat /traces\n")
         assert slash_chat_traces_text.returncode == 0, slash_chat_traces_text.stdout
         assert '"--query", "/traces", "--mode", "chat"' in slash_chat_traces_text.stdout
         assert '"--recent-traces"' not in slash_chat_traces_text.stdout
+
+        slash_chat_bad_text = run([launcher, "--backend", "cli"], input="/chat /bad Explain feedback\n")
+        assert slash_chat_bad_text.returncode == 0, slash_chat_bad_text.stdout
+        assert '"--query", "/bad Explain feedback", "--mode", "chat"' in slash_chat_bad_text.stdout
+        assert '"--feedback-latest"' not in slash_chat_bad_text.stdout
 
         env_choose = os.environ.copy()
         env_choose["ROAMER_INPUT_BACKEND"] = "cli"

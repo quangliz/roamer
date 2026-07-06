@@ -197,6 +197,19 @@ def append_trace_feedback(feedback_path: str, trace_path: str, rating: str, note
     return feedback
 
 
+def append_latest_trace_feedback(
+    trace_dir: str,
+    feedback_path: str,
+    rating: str,
+    note: str = "",
+    source: str = "user",
+) -> TraceFeedback | None:
+    paths = discover_trace_paths(trace_dir, limit=1)
+    if not paths:
+        return None
+    return append_trace_feedback(feedback_path, paths[0], rating, note=note, source=source)
+
+
 def load_trace_feedback(feedback_path: str) -> list[TraceFeedback]:
     path = Path(os.path.expanduser(feedback_path))
     if not path.is_file():

@@ -8,6 +8,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT_DIR, "agent"))
 
 from trace_eval import (
+    append_latest_trace_feedback,
     append_trace_feedback,
     discover_trace_paths,
     evaluate_trace_events,
@@ -118,6 +119,13 @@ def main():
         feedback_path = os.path.join(tmpdir, "feedback.jsonl")
         feedback = append_trace_feedback(feedback_path, bad_path, "bad", note="Bad tool path.")
         assert feedback.rating == "fail"
+        latest_feedback_path = os.path.join(tmpdir, "latest_feedback.jsonl")
+        latest_feedback = append_latest_trace_feedback(tmpdir, latest_feedback_path, "good", note="Latest is good.")
+        assert latest_feedback is not None
+        assert latest_feedback.rating == "pass"
+        assert latest_feedback.note == "Latest is good."
+        assert latest_feedback.trace_path.endswith("bad.jsonl")
+        assert append_latest_trace_feedback(os.path.join(tmpdir, "missing"), latest_feedback_path, "bad") is None
         loaded_feedback = load_trace_feedback(feedback_path)
         assert len(loaded_feedback) == 1
         assert loaded_feedback[0].note == "Bad tool path."

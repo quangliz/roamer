@@ -47,6 +47,7 @@ from context_state import (
 )
 from trace_eval import (
     append_trace_feedback,
+    append_latest_trace_feedback,
     discover_trace_paths,
     evaluate_trace_events,
     evaluate_trace_paths,
@@ -61,7 +62,7 @@ from trace_eval import (
     format_trace_report,
     load_trace,
 )
-from status_report import format_harness_status, format_tool_policy_report
+from status_report import format_harness_status, format_skills_report, format_tool_policy_report
 import socket
 
 
@@ -984,11 +985,13 @@ if __name__ == "__main__":
     parser.add_argument("--session-recap", action="store_true", help="Print a read-only recap of current work state, health, and recent context")
     parser.add_argument("--harness-status", action="store_true", help="Report current Roamer harness, permissions, context, work, and observability status")
     parser.add_argument("--tool-policy", action="store_true", help="Report local and external tool risk classes and approval behavior")
+    parser.add_argument("--skills", action="store_true", help="List discovered Roamer skills/workflows without calling the model")
     parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
     parser.add_argument("--recent-traces", action="store_true", help="Summarize recent Roamer traces without calling the model")
     parser.add_argument("--trace-retrospective", nargs="*", help="Evaluate multiple JSONL traces, or omit paths to use recent traces")
     parser.add_argument("--trace-limit", type=int, default=20, help="Maximum recent traces for --trace-retrospective with no paths")
     parser.add_argument("--trace-feedback", type=str, help="Attach human feedback to a Roamer JSONL trace and exit")
+    parser.add_argument("--feedback-latest", action="store_true", help="Attach human feedback to the most recent Roamer trace and exit")
     parser.add_argument("--feedback-rating", type=str, default="unknown", help="Feedback rating for --trace-feedback: pass, fail, or unknown")
     parser.add_argument("--feedback-note", type=str, default="", help="Optional note for --trace-feedback")
     parser.add_argument("--export-eval-fixtures", nargs="*", help="Export feedback-labeled traces to JSONL fixtures")
@@ -1102,6 +1105,8 @@ if __name__ == "__main__":
         print(format_harness_status(load_config()))
     elif args.tool_policy:
         print(format_tool_policy_report(load_config()))
+    elif args.skills:
+        print(format_skills_report(load_config()))
     elif args.trace_report:
         events = load_trace(args.trace_report)
         issues = evaluate_trace_events(events)
@@ -1128,6 +1133,20 @@ if __name__ == "__main__":
             note=args.feedback_note,
         )
         print(f"Recorded {feedback.rating} feedback for {feedback.trace_path}.")
+    elif args.feedback_latest:
+        config = load_config()
+        harness_settings = HarnessSettings.from_config(config)
+        feedback_path = os.path.expanduser(config.get("trace_feedback_path", "~/.roamer/trace_feedback.jsonl"))
+        feedback = append_latest_trace_feedback(
+            harness_settings.trace_dir,
+            feedback_path,
+            args.feedback_rating,
+            note=args.feedback_note,
+        )
+        if feedback is None:
+            print("No recent trace found to label.")
+            sys.exit(1)
+        print(f"Recorded {feedback.rating} feedback for latest trace: {feedback.trace_path}.")
     elif args.trace_retrospective is not None:
         config = load_config()
         harness_settings = HarnessSettings.from_config(config)

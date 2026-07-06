@@ -23,7 +23,7 @@ from context_state import (
 )
 from mcp_client import call_mcp_tool_from_config, list_mcp_tools_from_config
 from memory import add_memory, forget_memory as delete_memory, format_memory_list, list_memories as recent_memories
-from status_report import format_harness_status, format_tool_policy_report
+from status_report import format_harness_status, format_skills_report, format_tool_policy_report
 from trace_eval import format_recent_trace_summary
 
 @tool
@@ -335,6 +335,14 @@ def tool_policy_report() -> str:
         return f"Error checking tool policy: {e}"
 
 @tool
+def skills_report() -> str:
+    """List discovered Roamer skills/workflows without loading full skill instructions."""
+    try:
+        return format_skills_report(load_config())
+    except Exception as e:
+        return f"Error listing skills: {e}"
+
+@tool
 def recent_traces(limit: int = 5) -> str:
     """Summarize recent Roamer traces without calling the model or executing tools."""
     try:
@@ -559,6 +567,7 @@ ALL_TOOLS = [
     session_recap,
     harness_status,
     tool_policy_report,
+    skills_report,
     recent_traces,
     apply_work_brief_proposal,
     list_mcp_tools,

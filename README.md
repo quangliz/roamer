@@ -315,6 +315,7 @@ ROAMER_CHOOSE_MODE=1 ./roamer-ask
 ./roamer-ask --backend cli --choose-mode
 ./roamer-ask --harness-status
 ./roamer-ask --tool-policy
+./roamer-ask --skills
 ./roamer-ask --recent-traces
 ./roamer-ask --context-health
 ./roamer-ask --work-brief
@@ -326,16 +327,17 @@ ROAMER_CHOOSE_MODE=1 ./roamer-ask
 selects `chat`, `assist`, or `act` for that prompt. Use
 `ROAMER_CHOOSE_MODE=1` or `--choose-mode` to pick the mode from the prompt UI
 for a single turn. The status, tool-policy, recent-traces, context-health,
-work-brief, session-recap, and commands quick actions do not open the prompt UI
-or call the model. From the normal prompt, `/status`, `/policy`,
-`/permissions`, `/traces`, `/runs`, `/health`, `/work`, `/recap`, `/help`, and
-`/commands` run local quick actions and mirror the result to the speech bubble
-when the roamer socket is available. Prompt command `/note ...` adds a
-short-term working note. Prompt commands `/goal ...` or `/focus ...`,
-`/task ...`, `/blocker ...`, `/decision ...`, and `/done <id>` update the
-short-term work brief directly. Prefix a normal prompt with `/chat ...`,
-`/assist ...`, `/act ...`, or `/mode chat ...` to select the run mode for just
-that query.
+skills, work-brief, session-recap, and commands quick actions do not open the
+prompt UI or call the model. From the normal prompt, `/status`, `/policy`,
+`/permissions`, `/skills`, `/traces`, `/runs`, `/health`, `/work`, `/recap`,
+`/help`, and `/commands` run local quick actions and mirror the result to the
+speech bubble when the roamer socket is available. Prompt commands `/good [note]`,
+`/bad [note]`, and `/feedback pass|fail [note]` label the latest trace for the
+improvement loop. Prompt command `/note ...` adds a short-term working note.
+Prompt commands `/goal ...` or `/focus ...`, `/task ...`, `/blocker ...`,
+`/decision ...`, and `/done <id>` update the short-term work brief directly.
+Prefix a normal prompt with `/chat ...`, `/assist ...`, `/act ...`, or
+`/mode chat ...` to select the run mode for just that query.
 
 To bypass the query UI:
 
@@ -368,8 +370,10 @@ python3 agent/agent.py --context-health
 python3 agent/agent.py --session-recap
 python3 agent/agent.py --harness-status
 python3 agent/agent.py --tool-policy
+python3 agent/agent.py --skills
 python3 agent/agent.py --clear-work-brief
 python3 agent/agent.py --recent-traces
+python3 agent/agent.py --feedback-latest --feedback-rating pass --feedback-note "Helpful answer"
 python3 agent/agent.py --trace-report ~/.roamer/traces/20260706-120000-1234.jsonl
 python3 agent/agent.py --trace-feedback ~/.roamer/traces/20260706-120000-1234.jsonl --feedback-rating fail --feedback-note "Wrong tool path"
 python3 agent/agent.py --trace-retrospective
@@ -423,6 +427,11 @@ paths.
 `tool_policy_report` and `--tool-policy` list local and external tool risk
 classes plus whether each class is an approval candidate, making Roamer's
 permission posture inspectable before a run.
+`skills_report` and `--skills` list discovered workflow skill metadata and
+configured skill directories without loading full skill instructions or calling
+the model. This mirrors Codex-style progressive disclosure: the prompt sees a
+small skill catalog, and a full `SKILL.md` is read only when a task actually
+matches that workflow.
 When `context_health_in_prompt` is enabled, those warnings are added to the run
 prompt only when issues are present, so Roamer can ask for clarification or
 suggest a brief refresh at the right moment.
@@ -434,6 +443,9 @@ look wrong in the speech bubble.
 `recent_traces` and `--recent-traces` summarize the latest trace files, pass/fail
 counts, issue codes, feedback labels, and the next trace-retrospective command
 without calling the model.
+`--feedback-latest` and prompt commands `/good`, `/bad`, and `/feedback` attach
+human feedback to the newest trace so useful or broken runs can become eval
+fixtures without copying trace paths by hand.
 
 Trace retrospectives aggregate recent traces and turn recurring failure modes
 into suggested harness follow-ups. This is intentionally local and deterministic

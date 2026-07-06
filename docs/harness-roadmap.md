@@ -124,6 +124,9 @@ Status: first pass implemented.
   observability paths.
 - Add `--tool-policy`, `tool_policy_report`, `/policy`, and `/permissions` as
   a read-only permission surface for local and external tool risk classes.
+- Add `--skills`, `skills_report`, and `/skills` as a read-only workflow
+  catalog, mirroring Codex-style skill metadata plus progressive disclosure of
+  full `SKILL.md` files.
 - Add explicit run modes: `chat` disables tool binding for pure Q&A, `assist`
   is the default work-support loop, and `act` is a tool-forward mode that still
   honors harness policy and approvals.
@@ -252,6 +255,8 @@ Status: first trace-eval pass implemented.
   `python3 agent/agent.py --trace-retrospective [trace.jsonl ...]`.
 - Add local human feedback labels through
   `python3 agent/agent.py --trace-feedback <trace.jsonl> --feedback-rating pass|fail`.
+- Add latest-trace feedback through `--feedback-latest`, `/good`, `/bad`, and
+  `/feedback pass|fail` so users can label a run without copying trace paths.
 - Export labeled traces to JSONL fixtures through
   `python3 agent/agent.py --export-eval-fixtures [trace.jsonl ...]`.
 - Dry-run replay exported fixtures through

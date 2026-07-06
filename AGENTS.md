@@ -142,16 +142,18 @@ is unavailable, state that limitation and proceed from local evidence.
   `roamer-ask --backend <name>`, `ROAMER_RUN_MODE=chat|assist|act`,
   `roamer-ask --mode <name>`, `ROAMER_CHOOSE_MODE=1`, and
   `roamer-ask --choose-mode`. It also exposes read-only quick actions:
-  `--harness-status`, `--tool-policy`, `--recent-traces`, `--context-health`,
-  `--work-brief`, `--session-recap`, and `--commands`, plus prompt slash
-  commands `/status`, `/policy`, `/permissions`, `/traces`, `/runs`,
-  `/health`, `/work`, `/recap`, `/help`, and `/commands`. User-explicit prompt
-  command `/note ...` adds only a short-term working note. User-explicit prompt
-  commands `/goal ...`, `/focus ...`, `/task ...`, `/blocker ...`,
-  `/decision ...`, and `/done <id>` mutate only the structured work brief.
-  Prompt directives `/chat ...`, `/assist ...`, `/act ...`, and
-  `/mode <mode> ...` select a one-query mode. Preserve fallback behavior when
-  changing the prompt UI.
+  `--harness-status`, `--tool-policy`, `--skills`, `--recent-traces`,
+  `--context-health`, `--work-brief`, `--session-recap`, and `--commands`,
+  plus prompt slash commands `/status`, `/policy`, `/permissions`, `/skills`,
+  `/traces`, `/runs`, `/health`, `/work`, `/recap`, `/help`, and `/commands`.
+  User-explicit prompt
+  commands `/good [note]`, `/bad [note]`, and `/feedback pass|fail [note]`
+  attach feedback only to the latest trace. User-explicit prompt command
+  `/note ...` adds only a short-term working note. User-explicit prompt commands
+  `/goal ...`, `/focus ...`, `/task ...`, `/blocker ...`, `/decision ...`, and
+  `/done <id>` mutate only the structured work brief. Prompt directives
+  `/chat ...`, `/assist ...`, `/act ...`, and `/mode <mode> ...` select a
+  one-query mode. Preserve fallback behavior when changing the prompt UI.
 
 ## Editing Guidelines
 
