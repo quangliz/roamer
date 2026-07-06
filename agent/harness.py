@@ -69,6 +69,7 @@ TOOL_POLICY = {
     "propose_work_brief_update": ("read", "drafts reviewed work-brief updates without applying them"),
     "context_health_check": ("read", "checks short-term work context health without changing it"),
     "session_recap": ("read", "summarizes current work state, health, and recent context without changing it"),
+    "harness_components": ("read", "lists harness-agent components and their current local status"),
     "harness_status": ("read", "reports current harness, permissions, context, work, and observability status"),
     "tool_policy_report": ("read", "reports tool risk classes and approval behavior without changing state"),
     "skills_report": ("read", "lists discovered Roamer skills/workflows without loading full skill files"),

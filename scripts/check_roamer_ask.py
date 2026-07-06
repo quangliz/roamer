@@ -35,6 +35,7 @@ def main():
         assert help_result.returncode == 0, help_result.stdout
         assert "--mode chat|assist|act" in help_result.stdout
         assert "--choose-mode" in help_result.stdout
+        assert "--harness-components" in help_result.stdout
         assert "--session-recap" in help_result.stdout
         assert "--commands" in help_result.stdout
         assert "--recent-traces" in help_result.stdout
@@ -46,6 +47,11 @@ def main():
         invalid_result = run([launcher, "--backend", "cli", "--mode", "launch"])
         assert invalid_result.returncode == 2, invalid_result.stdout
         assert "Unknown run mode" in invalid_result.stdout
+
+        quick_components = run([launcher, "--harness-components"])
+        assert quick_components.returncode == 0, quick_components.stdout
+        assert '"--harness-components"' in quick_components.stdout
+        assert "Ask Clawd:" not in quick_components.stdout
 
         quick_status = run([launcher, "--harness-status"])
         assert quick_status.returncode == 0, quick_status.stdout
@@ -132,6 +138,15 @@ def main():
         assert slash_status.returncode == 0, slash_status.stdout
         assert '"--harness-status"' in slash_status.stdout
         assert '"--query"' not in slash_status.stdout
+
+        slash_components = run([launcher, "--backend", "cli"], input="/components\n")
+        assert slash_components.returncode == 0, slash_components.stdout
+        assert '"--harness-components"' in slash_components.stdout
+        assert '"--query"' not in slash_components.stdout
+
+        slash_harness = run([launcher, "--backend", "cli"], input="/harness\n")
+        assert slash_harness.returncode == 0, slash_harness.stdout
+        assert '"--harness-components"' in slash_harness.stdout
 
         slash_policy = run([launcher, "--backend", "cli"], input="/policy\n")
         assert slash_policy.returncode == 0, slash_policy.stdout
@@ -263,6 +278,11 @@ def main():
         assert slash_chat_status_text.returncode == 0, slash_chat_status_text.stdout
         assert '"--query", "/status", "--mode", "chat"' in slash_chat_status_text.stdout
         assert '"--harness-status"' not in slash_chat_status_text.stdout
+
+        slash_chat_components_text = run([launcher, "--backend", "cli"], input="/chat /components\n")
+        assert slash_chat_components_text.returncode == 0, slash_chat_components_text.stdout
+        assert '"--query", "/components", "--mode", "chat"' in slash_chat_components_text.stdout
+        assert '"--harness-components"' not in slash_chat_components_text.stdout
 
         slash_chat_goal_text = run([launcher, "--backend", "cli"], input="/chat /goal Explain goals\n")
         assert slash_chat_goal_text.returncode == 0, slash_chat_goal_text.stdout

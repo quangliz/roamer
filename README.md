@@ -313,6 +313,7 @@ ROAMER_RUN_MODE=chat ./roamer-ask
 ./roamer-ask --backend cli --mode act
 ROAMER_CHOOSE_MODE=1 ./roamer-ask
 ./roamer-ask --backend cli --choose-mode
+./roamer-ask --harness-components
 ./roamer-ask --harness-status
 ./roamer-ask --tool-policy
 ./roamer-ask --skills
@@ -330,11 +331,12 @@ ROAMER_CHOOSE_MODE=1 ./roamer-ask
 selects `chat`, `assist`, or `act` for that prompt. Use
 `ROAMER_CHOOSE_MODE=1` or `--choose-mode` to pick the mode from the prompt UI
 for a single turn. The status, tool-policy, recent-traces, context-health,
-skills, work-brief, session-recap, and commands quick actions do not open the
-prompt UI or call the model. From the normal prompt, `/status`, `/policy`,
-`/permissions`, `/skills`, `/mcp`, `/mcp-tools`, `/traces`, `/runs`,
-`/diff`, `/health`, `/work`, `/recap`, `/help`, and `/commands` run local quick
-actions and mirror the result to the speech bubble when the roamer socket is available.
+skills, work-brief, session-recap, harness-components, and commands quick
+actions do not open the prompt UI or call the model. From the normal prompt,
+`/components`, `/harness`, `/status`, `/policy`, `/permissions`, `/skills`,
+`/mcp`, `/mcp-tools`, `/traces`, `/runs`, `/diff`, `/health`, `/work`,
+`/recap`, `/help`, and `/commands` run local quick actions and mirror the result
+to the speech bubble when the roamer socket is available.
 Prompt commands `/good [note]`,
 `/bad [note]`, and `/feedback pass|fail [note]` label the latest trace for the
 improvement loop. Prompt command `/compact` compacts older chat history into
@@ -376,6 +378,7 @@ python3 agent/agent.py --apply-work-brief-proposal
 python3 agent/agent.py --apply-work-brief-proposal --force-work-brief-proposal
 python3 agent/agent.py --context-health
 python3 agent/agent.py --session-recap
+python3 agent/agent.py --harness-components
 python3 agent/agent.py --harness-status
 python3 agent/agent.py --tool-policy
 python3 agent/agent.py --skills
@@ -433,6 +436,10 @@ quietly degrade future answers.
 `session_recap` and `--session-recap` produce a read-only current-state handoff:
 focus, context health, work brief, open items, recent compacted history,
 working notes, and suggested next step without calling the model.
+`harness_components` and `--harness-components` inventory the major harness
+agent components that Roamer has locally: loop, budgets, desktop feedback,
+control plane, tools, approvals, context, memory, skills, MCP, work state,
+observability, feedback, eval fixtures, and handoff.
 `harness_status` and `--harness-status` provide a human-readable control-plane
 snapshot: model and tool budgets, approval mode, context settings, work brief,
 proposal freshness, memory, skills, MCP, traces, eval fixtures, and handoff

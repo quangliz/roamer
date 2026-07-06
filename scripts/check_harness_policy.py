@@ -23,6 +23,7 @@ from agent.harness import (
     truncate_tool_result,
 )
 from agent.status_report import (
+    format_harness_components_report,
     format_harness_status,
     format_skills_report,
     format_tool_policy_report,
@@ -85,6 +86,7 @@ def main():
         assert decision("clear_work_brief", {}, settings).requires_approval
         assert not decision("propose_work_brief_update", {"source_text": "task: Run tests"}, settings).requires_approval
         assert not decision("context_health_check", {}, settings).requires_approval
+        assert not decision("harness_components", {}, settings).requires_approval
         assert not decision("tool_policy_report", {}, settings).requires_approval
         assert not decision("skills_report", {}, settings).requires_approval
         assert not decision("workspace_diff", {}, settings).requires_approval
@@ -166,6 +168,15 @@ def main():
         assert "External tool policies came from config" in external_context
         assert "Configured MCP servers" in external_context
 
+        components_report = format_harness_components_report(external_config, ROOT_DIR)
+        assert "# Roamer Harness Components" in components_report
+        assert "`model_tool_loop`: present" in components_report
+        assert "--harness-components" in components_report
+        assert "/components" in components_report
+        assert "## Tools, Policy, And Approvals" in components_report
+        assert "`mcp`: configured" in components_report
+        assert "--workspace-diff" in components_report
+
         status_report = format_harness_status(external_config, ROOT_DIR)
         assert "# Roamer Harness Status" in status_report
         assert "Default run mode: assist" in status_report
@@ -179,6 +190,7 @@ def main():
         assert "# Roamer Tool Policy" in policy_report
         assert "Approval mode:" in policy_report
         assert "`run_command`: variable" in policy_report
+        assert "`harness_components`: read; approval=no" in policy_report
         assert "`tool_policy_report`: read; approval=no" in policy_report
         assert "`skills_report`: read; approval=no" in policy_report
         assert "`workspace_diff`: read; approval=no" in policy_report

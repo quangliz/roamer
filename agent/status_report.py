@@ -189,6 +189,103 @@ def format_workspace_diff_report(cwd: str | None = None, max_diff_chars: int = 1
     return "\n".join(lines)
 
 
+def _component_line(name: str, status: str, evidence: str) -> str:
+    return f"- `{name}`: {status}; {evidence}"
+
+
+def format_harness_components_report(config: dict, cwd: str | None = None) -> str:
+    settings = HarnessSettings.from_config(config)
+    cwd = cwd or os.getcwd()
+    skills = discover_skills(settings)
+    mcp_total, mcp_enabled = _mcp_status(config)
+    context_health = evaluate_context_health()
+    risk_counts: dict[str, int] = {}
+    for risk, _description in TOOL_POLICY.values():
+        risk_counts[risk] = risk_counts.get(risk, 0) + 1
+    for risk, _description in settings.external_tool_policies.values():
+        risk_counts[risk] = risk_counts.get(risk, 0) + 1
+    risk_summary = ", ".join(f"{risk}={risk_counts[risk]}" for risk in sorted(risk_counts)) or "none"
+
+    work_brief = format_work_brief()
+    work_state = "present" if work_brief != "No work brief found." else "ready"
+    mcp_state = "configured" if mcp_total else "ready"
+    trace_state = "on" if settings.trace_enabled else "off"
+
+    lines = [
+        "# Roamer Harness Components",
+        "",
+        "This inventory maps Roamer's current implementation to common harness-agent components: loop, control plane, context, tools, policy, approvals, integrations, observability, evals, and work state.",
+        "",
+        "## Runtime Loop",
+        _component_line(
+            "model_tool_loop",
+            "present",
+            (
+                "LangGraph loop with modes "
+                f"chat|assist|act; default={normalize_run_mode(config.get('default_run_mode'))}"
+            ),
+        ),
+        _component_line(
+            "budgets",
+            "present",
+            (
+                f"recursion={config.get('graph_recursion_limit')}, "
+                f"tool_rounds={config.get('max_tool_rounds')}, "
+                f"tool_calls_per_round={config.get('max_tool_calls_per_round')}, "
+                f"tool_result_cap={config.get('max_tool_result_chars')} chars"
+            ),
+        ),
+        _component_line(
+            "desktop_feedback",
+            "present",
+            "native socket STATE/TEXT protocol drives thinking/looping/done/idle and speech bubble updates",
+        ),
+        "",
+        "## Control Plane",
+        _component_line(
+            "status_surfaces",
+            "present",
+            "--harness-components, --harness-status, --tool-policy, --skills, --mcp-tools, --workspace-diff, --recent-traces, --context-health, --work-brief, --session-recap",
+        ),
+        _component_line(
+            "prompt_commands",
+            "present",
+            "/components, /harness, /status, /policy, /skills, /mcp, /diff, /traces, /health, /work, /recap, /compact, /goal, /task, /done, /commands",
+        ),
+        "",
+        "## Tools, Policy, And Approvals",
+        _component_line("local_tools", "present", f"{len(TOOL_POLICY)} classified local tools; risks: {risk_summary}"),
+        _component_line("approval_gate", settings.tool_approval_mode, f"timeout={settings.tool_approval_timeout_seconds}s; bubble_updates={_enabled(settings.approval_bubble_updates)}"),
+        _component_line("network_reads", "policy-controlled", f"approval_required={_enabled(settings.network_read_approval_required)}"),
+        "",
+        "## Context And Memory",
+        _component_line("harness_context", _enabled(settings.context_enabled), f"workspace_summary={_enabled(settings.workspace_summary_enabled)}; cwd={cwd}"),
+        _component_line("context_health", str(context_health.get("status", "unknown")).upper(), f"issues={len(context_health.get('issues', []))}; injected={_enabled(_config_bool(config, 'context_health_in_prompt', True))}"),
+        _component_line("short_term_history", "present", f"history_max={config.get('history_max_messages')}; summary_max={config.get('history_summary_max_entries')}; manual_compact=--compact-history"),
+        _component_line("long_term_memory", _enabled(_config_bool(config, "memory_enabled", True)), f"store_policy={config.get('memory_store_policy', 'unknown')}"),
+        "",
+        "## Skills And Integrations",
+        _component_line("skills", _enabled(settings.skills_enabled), f"discovered={len(skills)}; metadata_budget={settings.skill_metadata_max_bytes} bytes"),
+        _component_line("mcp", mcp_state, f"servers={mcp_total}; enabled={mcp_enabled}; catalog={_enabled(_config_bool(config, 'mcp_catalog_enabled', True))}"),
+        "",
+        "## Work State",
+        _component_line("work_brief", work_state, "focus/tasks/blockers/decisions/links live in working_notes.json"),
+        _component_line("reviewed_updates", "present", "propose/apply work-brief proposal with stale-state protection"),
+        _component_line("workspace_review", "present", "--workspace-diff and /diff report git status, diff stats, tracked diff preview, and untracked paths"),
+        "",
+        "## Observability And Improvement",
+        _component_line("tracing", trace_state, f"trace_dir={settings.trace_dir}"),
+        _component_line("feedback", "present", f"path={os.path.expanduser(config.get('trace_feedback_path', '~/.roamer/trace_feedback.jsonl'))}"),
+        _component_line("eval_fixtures", "present", f"path={os.path.expanduser(config.get('eval_fixtures_path', '~/.roamer/eval_fixtures.jsonl'))}"),
+        _component_line("handoff", "present", f"path={os.path.expanduser(config.get('harness_handoff_path', '~/.roamer/harness_handoff.md'))}"),
+        "",
+        "## Notes",
+        "- This report is read-only and does not call the model.",
+        "- `ready` means the component exists but may have no user data or external configuration yet.",
+    ]
+    return "\n".join(lines)
+
+
 def format_tool_policy_report(config: dict) -> str:
     settings = HarnessSettings.from_config(config)
     risk_counts: dict[str, int] = {}

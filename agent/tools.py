@@ -25,6 +25,7 @@ from mcp_client import call_mcp_tool_from_config, list_mcp_tools_from_config
 from memory import add_memory, forget_memory as delete_memory, format_memory_list, list_memories as recent_memories
 from status_report import (
     format_harness_status,
+    format_harness_components_report,
     format_skills_report,
     format_tool_policy_report,
     format_workspace_diff_report,
@@ -324,6 +325,14 @@ def session_recap() -> str:
         return f"Error building session recap: {e}"
 
 @tool
+def harness_components() -> str:
+    """List Roamer harness-agent components and their current local status."""
+    try:
+        return format_harness_components_report(load_config())
+    except Exception as e:
+        return f"Error checking harness components: {e}"
+
+@tool
 def harness_status() -> str:
     """Report Roamer harness, permissions, context, work, and observability status."""
     try:
@@ -578,6 +587,7 @@ ALL_TOOLS = [
     propose_work_brief_update,
     context_health_check,
     session_recap,
+    harness_components,
     harness_status,
     tool_policy_report,
     skills_report,

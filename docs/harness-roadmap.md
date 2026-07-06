@@ -122,6 +122,10 @@ Status: first pass implemented.
 - Add `--harness-status` and `harness_status` as a read-only control-plane
   snapshot for permissions, budgets, context, work state, integrations, and
   observability paths.
+- Add `--harness-components`, `harness_components`, `/components`, and
+  `/harness` as a read-only component inventory for the full harness-agent
+  surface: loop, control plane, tools, policy, approvals, context, memory,
+  skills, integrations, work state, observability, feedback, evals, and handoff.
 - Add `--tool-policy`, `tool_policy_report`, `/policy`, and `/permissions` as
   a read-only permission surface for local and external tool risk classes.
 - Add `--skills`, `skills_report`, and `/skills` as a read-only workflow

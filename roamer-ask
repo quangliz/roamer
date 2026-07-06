@@ -23,7 +23,7 @@ fi
 usage() {
     cat >&2 <<'EOF'
 Usage: roamer-ask [--backend auto|qt|zenity|cli] [--mode chat|assist|act] [--choose-mode]
-       roamer-ask --harness-status|--tool-policy|--skills|--mcp-tools|--workspace-diff|--recent-traces|--context-health|--work-brief|--session-recap
+       roamer-ask --harness-components|--harness-status|--tool-policy|--skills|--mcp-tools|--workspace-diff|--recent-traces|--context-health|--work-brief|--session-recap
        roamer-ask --compact-history
        roamer-ask --commands
 
@@ -63,7 +63,7 @@ while [ "$#" -gt 0 ]; do
             CHOOSE_MODE="1"
             shift
             ;;
-        --harness-status|--tool-policy|--skills|--mcp-tools|--workspace-diff|--recent-traces|--context-health|--work-brief|--session-recap|--compact-history|--commands)
+        --harness-components|--harness-status|--tool-policy|--skills|--mcp-tools|--workspace-diff|--recent-traces|--context-health|--work-brief|--session-recap|--compact-history|--commands)
             if [ -n "$ACTION" ]; then
                 echo "Only one quick action can be used at a time" >&2
                 usage
@@ -140,6 +140,7 @@ prompt_commands_text() {
 # Roamer Prompt Commands
 
 Read-only:
+- /components or /harness: list harness-agent components
 - /status: show harness status
 - /policy or /permissions: show tool policy and approvals
 - /skills: list available workflow skills
@@ -197,6 +198,7 @@ set_query_action() {
     QUERY_ACTION_ARGS=()
     LOWER_ACTION_QUERY="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
     case "$LOWER_ACTION_QUERY" in
+        /components|/harness|/harness-components) QUERY_ACTION_ARGS=("--harness-components") ;;
         /status|/harness-status) QUERY_ACTION_ARGS=("--harness-status") ;;
         /policy|/tool-policy|/permissions) QUERY_ACTION_ARGS=("--tool-policy") ;;
         /skills) QUERY_ACTION_ARGS=("--skills") ;;

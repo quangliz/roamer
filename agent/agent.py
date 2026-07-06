@@ -65,6 +65,7 @@ from trace_eval import (
 from mcp_client import list_mcp_tools_from_config
 from status_report import (
     format_harness_status,
+    format_harness_components_report,
     format_skills_report,
     format_tool_policy_report,
     format_workspace_diff_report,
@@ -1052,6 +1053,7 @@ if __name__ == "__main__":
     parser.add_argument("--force-work-brief-proposal", action="store_true", help="Apply a stale work-brief proposal even if the current brief changed")
     parser.add_argument("--context-health", action="store_true", help="Report health of short-term work context and compacted history")
     parser.add_argument("--session-recap", action="store_true", help="Print a read-only recap of current work state, health, and recent context")
+    parser.add_argument("--harness-components", action="store_true", help="List Roamer harness-agent components and their current local status")
     parser.add_argument("--harness-status", action="store_true", help="Report current Roamer harness, permissions, context, work, and observability status")
     parser.add_argument("--tool-policy", action="store_true", help="Report local and external tool risk classes and approval behavior")
     parser.add_argument("--skills", action="store_true", help="List discovered Roamer skills/workflows without calling the model")
@@ -1181,6 +1183,8 @@ if __name__ == "__main__":
         print(format_context_health_report())
     elif args.session_recap:
         print(format_session_recap())
+    elif args.harness_components:
+        print(format_harness_components_report(load_config()))
     elif args.harness_status:
         print(format_harness_status(load_config()))
     elif args.tool_policy:
