@@ -1,5 +1,5 @@
-use std::path::PathBuf;
 use std::fs;
+use std::path::PathBuf;
 
 fn get_pid_path() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
@@ -22,10 +22,5 @@ pub fn daemon_remove_pid() {
 
 pub fn daemon_read_pid() -> Option<i32> {
     let path = get_pid_path();
-    if let Ok(content) = fs::read_to_string(path) {
-        if let Ok(pid) = content.trim().parse::<i32>() {
-            return Some(pid);
-        }
-    }
-    None
+    fs::read_to_string(path).ok()?.trim().parse::<i32>().ok()
 }

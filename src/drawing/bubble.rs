@@ -1,6 +1,6 @@
-use crate::state::{Roamer, CHAR_W};
 use crate::drawing::SpeechLayout;
 use crate::drawing::text::get_wrapped_text_dimensions;
+use crate::state::{CHAR_W, Roamer};
 
 pub fn roamer_get_speech_layout(
     cr: &cairo::Context,
@@ -16,12 +16,7 @@ pub fn roamer_get_speech_layout(
     let mut max_text_w = 350.0;
     if screen_width > 0 {
         max_text_w = (screen_width as f64) - 60.0;
-        if max_text_w < 350.0 {
-            max_text_w = 350.0;
-        }
-        if max_text_w > 760.0 {
-            max_text_w = 760.0;
-        }
+        max_text_w = max_text_w.clamp(350.0, 760.0);
     }
 
     let (text_w, text_h) = get_wrapped_text_dimensions(cr, &r.speech_text, max_text_w);

@@ -1,21 +1,19 @@
-use crate::state::{Roamer, RoamerState};
 use crate::drawing::SpeechLayout;
-use crate::mascot::{
-    PALETTE, SpriteFrame, SPR_W, SPR_H,
-    SPR_WALK1, SPR_WALK2, SPR_IDLE, SPR_BLINK, SPR_JUMP, SPR_SLEEP, SPR_SIT,
-    SPR_THINKING, SPR_DONE, SPR_MUSIC1, SPR_MUSIC2,
-    SPR_LOADING1, SPR_LOADING2, SPR_LOADING3,
-    SPR_TYPING1, SPR_TYPING2, SPR_TYPING3, SPR_TYPING4,
-};
 use crate::drawing::text::{create_text_layout, draw_wrapped_text};
+use crate::mascot::{
+    PALETTE, SPR_BLINK, SPR_DONE, SPR_H, SPR_IDLE, SPR_JUMP, SPR_LOADING1, SPR_LOADING2,
+    SPR_LOADING3, SPR_MUSIC1, SPR_MUSIC2, SPR_SIT, SPR_SLEEP, SPR_THINKING, SPR_TYPING1,
+    SPR_TYPING2, SPR_TYPING3, SPR_TYPING4, SPR_W, SPR_WALK1, SPR_WALK2, SpriteFrame,
+};
+use crate::state::{Roamer, RoamerState};
 use pangocairo::functions::show_layout;
 
 const PX: f64 = 3.0; // scale size of sprite pixel
 
 fn draw_sprite(cr: &cairo::Context, sprite: &SpriteFrame, x: f64, y: f64, flip: bool) {
-    for row in 0..SPR_H {
-        for col in 0..SPR_W {
-            let ci = sprite[row][col] as usize;
+    for (row, sprite_row) in sprite.iter().enumerate() {
+        for (col, &pixel) in sprite_row.iter().enumerate() {
+            let ci = pixel as usize;
             if ci == 0 {
                 continue; // transparent
             }
@@ -48,9 +46,9 @@ const GLYPH_Z: [[u8; 5]; 5] = [
 fn draw_z(cr: &cairo::Context, x: f64, y: f64, size: f64) {
     let color = &PALETTE[12]; // CC color for sleep Zs
     cr.set_source_rgba(color.r, color.g, color.b, color.a);
-    for row in 0..5 {
-        for col in 0..5 {
-            if GLYPH_Z[row][col] == 0 {
+    for (row, glyph_row) in GLYPH_Z.iter().enumerate() {
+        for (col, &pixel) in glyph_row.iter().enumerate() {
+            if pixel == 0 {
                 continue;
             }
             cr.rectangle(x + col as f64 * size, y + row as f64 * size, size, size);
@@ -118,22 +116,12 @@ fn draw_data_particles(cr: &cairo::Context, r: &Roamer, base_x: f64, base_y: f64
     let t = r.tick;
     let color = &PALETTE[6]; // C6 blue data color
 
-    let bits = [
-        (0, -2.0),
-        (7, 6.0),
-        (13, 14.0),
-        (19, 20.0),
-        (25, 10.0),
-    ];
+    let bits = [(0, -2.0), (7, 6.0), (13, 14.0), (19, 20.0), (25, 10.0)];
 
     for &(phase, dx) in bits.iter() {
         let age = (t + phase) % 30;
         let frac = age as f64 / 30.0;
-        let alpha = if frac < 0.15 {
-            frac / 0.15
-        } else {
-            1.0 - frac
-        };
+        let alpha = if frac < 0.15 { frac / 0.15 } else { 1.0 - frac };
         if alpha <= 0.0 {
             continue;
         }
@@ -167,8 +155,20 @@ fn rounded_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
     cr.new_sub_path();
     cr.arc(x + w - r, y + r, r, -std::f64::consts::FRAC_PI_2, 0.0);
     cr.arc(x + w - r, y + h - r, r, 0.0, std::f64::consts::FRAC_PI_2);
-    cr.arc(x + r, y + h - r, r, std::f64::consts::FRAC_PI_2, std::f64::consts::PI);
-    cr.arc(x + r, y + r, r, std::f64::consts::PI, 3.0 * std::f64::consts::FRAC_PI_2);
+    cr.arc(
+        x + r,
+        y + h - r,
+        r,
+        std::f64::consts::FRAC_PI_2,
+        std::f64::consts::PI,
+    );
+    cr.arc(
+        x + r,
+        y + r,
+        r,
+        std::f64::consts::PI,
+        3.0 * std::f64::consts::FRAC_PI_2,
+    );
     cr.close_path();
 }
 
@@ -191,9 +191,17 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
     let sprite = match r.state {
         RoamerState::Walking => {
             if r.music_playing {
-                if (r.tick / 8) % 2 == 0 { &SPR_MUSIC1 } else { &SPR_MUSIC2 }
+                if (r.tick / 8) % 2 == 0 {
+                    &SPR_MUSIC1
+                } else {
+                    &SPR_MUSIC2
+                }
             } else {
-                if (r.tick / 8) % 2 == 0 { &SPR_WALK1 } else { &SPR_WALK2 }
+                if (r.tick / 8) % 2 == 0 {
+                    &SPR_WALK1
+                } else {
+                    &SPR_WALK2
+                }
             }
         }
         RoamerState::Looping => {
@@ -208,17 +216,23 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
         }
         RoamerState::Idle | RoamerState::Looking | RoamerState::Hover | RoamerState::Speaking => {
             if r.music_playing {
-                if (r.tick / 8) % 2 == 0 { &SPR_MUSIC1 } else { &SPR_MUSIC2 }
+                if (r.tick / 8) % 2 == 0 {
+                    &SPR_MUSIC1
+                } else {
+                    &SPR_MUSIC2
+                }
             } else {
                 if r.is_blinking { &SPR_BLINK } else { &SPR_IDLE }
             }
         }
-        RoamerState::Jumping => {
-            &SPR_JUMP
-        }
+        RoamerState::Jumping => &SPR_JUMP,
         RoamerState::Sleeping => {
             if r.music_playing {
-                if (r.tick / 8) % 2 == 0 { &SPR_MUSIC1 } else { &SPR_MUSIC2 }
+                if (r.tick / 8) % 2 == 0 {
+                    &SPR_MUSIC1
+                } else {
+                    &SPR_MUSIC2
+                }
             } else {
                 draw_sleep_zs(cr, r, base_x, base_y);
                 &SPR_SLEEP
@@ -226,7 +240,11 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
         }
         RoamerState::Sitting => {
             if r.music_playing {
-                if (r.tick / 8) % 2 == 0 { &SPR_MUSIC1 } else { &SPR_MUSIC2 }
+                if (r.tick / 8) % 2 == 0 {
+                    &SPR_MUSIC1
+                } else {
+                    &SPR_MUSIC2
+                }
             } else {
                 if r.is_blinking { &SPR_BLINK } else { &SPR_SIT }
             }
@@ -291,26 +309,54 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
         let _ = cr.stroke();
 
         // Draw wrapped speech text
-        draw_wrapped_text(cr, &r.speech_text, speech.text_x, speech.text_y, speech.text_w);
+        draw_wrapped_text(
+            cr,
+            &r.speech_text,
+            speech.text_x,
+            speech.text_y,
+            speech.text_w,
+        );
 
         // Continue button background
         cr.set_source_rgba(0.82, 0.94, 0.90, 0.95);
-        rounded_rect(cr, speech.continue_x, speech.continue_y, speech.continue_w, speech.continue_h, 5.0);
+        rounded_rect(
+            cr,
+            speech.continue_x,
+            speech.continue_y,
+            speech.continue_w,
+            speech.continue_h,
+            5.0,
+        );
         let _ = cr.fill();
 
         // Continue button text
-        draw_button_label(cr, "Continue", speech.continue_x + 11.0, speech.continue_y + 4.0);
+        draw_button_label(
+            cr,
+            "Continue",
+            speech.continue_x + 11.0,
+            speech.continue_y + 4.0,
+        );
 
         // Close button background
         cr.set_source_rgba(0.08, 0.12, 0.20, 0.95);
-        rounded_rect(cr, speech.close_x, speech.close_y, speech.close_w, speech.close_h, 4.0);
+        rounded_rect(
+            cr,
+            speech.close_x,
+            speech.close_y,
+            speech.close_w,
+            speech.close_h,
+            4.0,
+        );
         let _ = cr.fill();
 
         // Close button "X"
         cr.set_source_rgba(0.82, 0.94, 0.90, 0.95);
         cr.set_line_width(1.5);
         cr.move_to(speech.close_x + 4.0, speech.close_y + 4.0);
-        cr.line_to(speech.close_x + speech.close_w - 4.0, speech.close_y + speech.close_h - 4.0);
+        cr.line_to(
+            speech.close_x + speech.close_w - 4.0,
+            speech.close_y + speech.close_h - 4.0,
+        );
         cr.move_to(speech.close_x + speech.close_w - 4.0, speech.close_y + 4.0);
         cr.line_to(speech.close_x + 4.0, speech.close_y + speech.close_h - 4.0);
         let _ = cr.stroke();

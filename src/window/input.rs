@@ -1,6 +1,6 @@
-use x11::xlib;
-use crate::state::{Roamer, CHAR_W, CHAR_H};
 use crate::drawing::SpeechLayout;
+use crate::state::{CHAR_H, CHAR_W, Roamer};
+use x11::xlib;
 
 pub const SHAPE_INPUT: i32 = 2;
 pub const SHAPE_SET: i32 = 0;
@@ -21,13 +21,25 @@ unsafe extern "C" {
     );
 }
 
+/// Updates the X11 input shape to match the sprite and active bubble controls.
+///
+/// # Safety
+///
+/// `dpy` must be a valid, open Xlib display pointer, and `win` must be a live
+/// window created on that display. The caller must ensure Xlib access remains
+/// serialized with any other thread using the same display.
 pub unsafe fn update_input_shape(
     dpy: *mut xlib::Display,
     win: xlib::Window,
     r: &Roamer,
     speech: &SpeechLayout,
 ) {
-    let mut rects = unsafe { [std::mem::zeroed::<xlib::XRectangle>(); 3] };
+    let mut rects = [xlib::XRectangle {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+    }; 3];
     let mut rect_count = 1;
 
     rects[0].x = r.x as i16;

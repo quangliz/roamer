@@ -1,47 +1,60 @@
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
-use std::io::{self, Read};
-use crate::state::{Roamer, RoamerState, SPEECH_TIMER};
+use crate::socket::protocol::{SocketCommand, parse_command};
 use crate::state::transition::roamer_set_agent_state;
-use crate::socket::protocol::{parse_command, SocketCommand};
+use crate::state::{Roamer, RoamerState, SPEECH_TIMER};
+use std::io::{self, Read};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+
+const COMMAND_BUFFER_LIMIT: usize = 16 * 1024;
 
 pub struct SocketServer {
     pub listener: UnixListener,
     pub client: Option<UnixStream>,
     pub buffer: Vec<u8>,
+    socket_path: PathBuf,
 }
 
 impl SocketServer {
     pub fn new() -> Result<Self, String> {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-        let socket_dir = format!("{}/.roamer", home);
-        let _ = std::fs::create_dir_all(&socket_dir);
-        let socket_path = format!("{}/roamer.sock", socket_dir);
+        let socket_path = PathBuf::from(home).join(".roamer").join("roamer.sock");
+        Self::bind(socket_path)
+    }
+
+    fn bind(socket_path: PathBuf) -> Result<Self, String> {
+        if let Some(socket_dir) = socket_path.parent() {
+            std::fs::create_dir_all(socket_dir)
+                .map_err(|e| format!("Failed to create socket directory: {}", e))?;
+        }
 
         let path = Path::new(&socket_path);
         if path.exists() {
             let _ = std::fs::remove_file(path);
         }
 
-        let listener = UnixListener::bind(path)
-            .map_err(|e| format!("Failed to bind UNIX socket: {}", e))?;
-        
-        listener.set_nonblocking(true)
-            .map_err(|e| format!("Failed to set listener non-blocking: {}", e))?;
+        let listener =
+            UnixListener::bind(path).map_err(|e| format!("Failed to bind UNIX socket: {}", e))?;
+
+        if let Err(e) = listener.set_nonblocking(true) {
+            let _ = std::fs::remove_file(path);
+            return Err(format!("Failed to set listener non-blocking: {}", e));
+        }
 
         Ok(Self {
             listener,
             client: None,
             buffer: Vec::new(),
+            socket_path,
         })
     }
 
     pub fn handle_connections(&mut self) {
         match self.listener.accept() {
             Ok((stream, _)) => {
-                let _ = stream.set_nonblocking(true);
-                self.client = Some(stream);
-                self.buffer.clear();
+                if stream.set_nonblocking(true).is_ok() {
+                    self.client = Some(stream);
+                    self.buffer.clear();
+                }
             }
             Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => {}
             Err(_) => {}
@@ -62,16 +75,21 @@ impl SocketServer {
             }
             Ok(n) => {
                 self.buffer.extend_from_slice(&read_buf[..n]);
+                if self.buffer.len() > COMMAND_BUFFER_LIMIT {
+                    self.buffer.clear();
+                    return;
+                }
+
                 self.client = Some(client); // Put it back
 
                 // Process all complete lines
                 while let Some(pos) = self.buffer.iter().position(|&b| b == b'\n') {
                     let line_bytes = self.buffer.drain(..=pos).collect::<Vec<u8>>();
                     // Exclude the newline char
-                    if let Ok(line_str) = std::str::from_utf8(&line_bytes[..line_bytes.len() - 1]) {
-                        if let Some(cmd) = parse_command(line_str) {
-                            self.execute_command(r, cmd);
-                        }
+                    if let Ok(line_str) = std::str::from_utf8(&line_bytes[..line_bytes.len() - 1])
+                        && let Some(cmd) = parse_command(line_str)
+                    {
+                        self.execute_command(r, cmd);
                     }
                 }
             }
@@ -108,5 +126,11 @@ impl SocketServer {
                 }
             }
         }
+    }
+}
+
+impl Drop for SocketServer {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.socket_path);
     }
 }

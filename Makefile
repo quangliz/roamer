@@ -1,16 +1,17 @@
 # Roamer — lightweight desktop pet
-# Dependencies: libx11-dev libxext-dev libxfixes-dev libxrender-dev libcairo2-dev libpango1.0-dev
+# Dependencies: cargo rustc libx11-dev libxext-dev libxfixes-dev libxrender-dev libcairo2-dev libpango1.0-dev
 
 AGENT_PYTHON ?= $(shell if [ -x venv/bin/python ]; then echo venv/bin/python; elif [ -x "$(HOME)/.roamer/venv/bin/python" ]; then echo "$(HOME)/.roamer/venv/bin/python"; else echo python3; fi)
 
 PREFIX   ?= /usr/local
 BIN       = roamer
+RUST_SRCS = $(shell find src -type f -name '*.rs' 2>/dev/null)
 
 .PHONY: all clean install uninstall install-deps test smoke
 
 all: $(BIN)
 
-$(BIN):
+$(BIN): Cargo.toml Cargo.lock $(RUST_SRCS)
 	cargo build --release
 	cp target/release/$(BIN) $(BIN)
 
@@ -20,6 +21,7 @@ clean:
 	find agent scripts -type d -name __pycache__ -prune -exec rm -rf {} +
 
 test: all
+	cargo test
 	PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile agent/*.py scripts/*.py
 	find agent scripts -type d -name __pycache__ -prune -exec rm -rf {} +
 	bash -n roamer-ask scripts/smoke.sh

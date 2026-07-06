@@ -6,25 +6,29 @@ Guidance for coding agents working in this repository.
 
 Roamer is a Linux/X11 desktop companion. The current application is split into:
 
-- A C/X11/Cairo process in `src/` that renders the transparent desktop pet,
+- A Rust/X11/Cairo process in `src/` that renders the transparent desktop pet,
   tracks animation state, manages daemon lifecycle, and exposes a Unix socket.
 - A Python agent in `agent/` that gathers user prompts, calls OpenAI/LangChain
-  tools, stores chat memory in sqlite-vec, and sends state/text updates to the C
-  roamer.
+  tools, stores chat memory in sqlite-vec, and sends state/text updates to the
+  native roamer.
 - A shell launcher, `roamer-ask`, that opens a prompt UI and runs the Python
   agent.
 
-The Makefile builds from `src/*.c`. The top-level `roamer.c` is an older
-single-file prototype/reference, not the primary build source.
+The Makefile builds the Rust crate with Cargo. `src_c/` and the top-level
+`roamer.c` are older C references, not the primary build source.
 
 ## Source Boundaries
 
-- `src/main.c`: CLI parsing and top-level lifecycle.
-- `src/window.c`: X11 window creation, transparency/input shaping, render loop,
-  socket setup, and socket command parsing.
-- `src/roamer.c`: movement, timers, animation state transitions.
-- `src/drawing.c`: pixel-art frames, overlays, speech bubble rendering.
-- `src/daemon.c`: PID files, signal handling, daemon fork.
+- `src/main.rs`: CLI parsing and top-level lifecycle.
+- `src/window/`: X11 window creation, transparency/input shaping, render loop,
+  and click/hover event handling.
+- `src/socket/`: Unix socket setup, newline protocol parsing, and command
+  execution.
+- `src/state/`: movement, timers, animation state transitions.
+- `src/drawing/`: Cairo/Pango rendering, overlays, speech bubble layout.
+- `src/daemon/`: PID files, signal handling, daemon fork.
+- `src/mascot/frames.rs`: generated-style pixel-art frame data; avoid noisy
+  formatting-only rewrites.
 - `agent/config.py`: runtime config paths and defaults under `~/.roamer`.
 - `agent/agent.py`: LangGraph/OpenAI flow and roamer socket notifications.
 - `agent/tools.py`: local tools exposed to the AI agent. Treat edits here as
@@ -43,15 +47,17 @@ Useful environment checks:
 
 ```bash
 pkg-config --modversion x11 xext xfixes xrender cairo
+rustc --version
+cargo --version
 python3 --version
-gcc --version
 ```
 
 Do not rely on the checked-in `roamer` binary, `build/`, or `venv/` as evidence
 that source is correct. Rebuild or validate from source.
 
-`make test` compiles the C binary, checks Python and shell syntax, verifies the
-socket control client, and runs `scripts/smoke.sh`. The smoke harness starts the
+`make test` compiles the Rust binary, runs Rust unit tests, checks Python and
+shell syntax, verifies the socket control client, and runs `scripts/smoke.sh`.
+The smoke harness starts the
 real roamer loop against a temporary `HOME` when `DISPLAY` is available and
 usable. Without an openable `DISPLAY`, it skips the live X11 portion cleanly.
 
@@ -65,7 +71,7 @@ Runtime files live in `~/.roamer/`:
 - `history.json`
 - `roamer_memory.db`
 
-The C process accepts newline-delimited socket commands:
+The Rust process accepts newline-delimited socket commands:
 
 ```text
 STATE thinking
@@ -85,8 +91,8 @@ python3 scripts/roamerctl.py text "hello"
 python3 scripts/roamerctl.py state done
 ```
 
-Speech bubble UI is native C/X11 code. `src/drawing.c` owns the shared
-`SpeechLayout`, button drawing, and bubble geometry. `src/window.c` owns the
+Speech bubble UI is native Rust/X11 code. `src/drawing/` owns the shared
+`SpeechLayout`, button drawing, and bubble geometry. `src/window/` owns the
 matching input shape and click handling. Keep those two in sync whenever adding
 or moving bubble controls.
 
@@ -131,9 +137,8 @@ is unavailable, state that limitation and proceed from local evidence.
 
 - This is X11-specific code. Wayland behavior may differ unless the session is
   using XWayland-compatible behavior.
-- `make -B` can surface a warning about copying long socket paths into
-  `sockaddr_un.sun_path`; investigate this before making runtime paths longer
-  or user-configurable.
+- Unix socket paths still have platform length limits; investigate this before
+  making runtime paths longer or user-configurable.
 - The Python tools can run shell commands, manipulate files, read clipboard
   contents, and open applications. Preserve the confirmation flow for risky
   commands and be careful when expanding tool permissions.
@@ -162,7 +167,8 @@ is unavailable, state that limitation and proceed from local evidence.
 ## Editing Guidelines
 
 - Prefer focused changes in the module that owns the behavior.
-- Keep C changes compatible with the existing Makefile and `pkg-config` setup.
+- Keep Rust changes compatible with the existing Makefile, Cargo manifest, and
+  `pkg-config` native library setup.
 - Speech text is rendered with Pango/Cairo for UTF-8 support. Do not replace it
   with Cairo toy text or byte-based wrapping.
 - Keep generated artifacts out of review unless the user explicitly asks to

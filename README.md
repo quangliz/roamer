@@ -1,6 +1,6 @@
 # Roamer
 
-Roamer is a lightweight Linux desktop companion. The native C process draws a
+Roamer is a lightweight Linux desktop companion. The native Rust process draws a
 transparent, always-on-top pixel-art character that walks along the bottom of
 the screen, reacts to pointer hover, and exposes a small Unix socket protocol.
 The optional Python agent layer, called Clawd in the default prompt/UI, collects
@@ -33,6 +33,7 @@ UTF-8 speech text layout.
 
 ```text
 .
+|-- Cargo.toml            # Rust crate manifest
 |-- Makefile              # Native build, install, and dependency targets
 |-- README.md             # Project documentation
 |-- AGENTS.md             # Instructions for future coding agents
@@ -41,13 +42,15 @@ UTF-8 speech text layout.
 |-- scripts/              # Harness and control-loop utilities
 |   |-- roamerctl.py      # Socket control client
 |   `-- smoke.sh          # Live loop smoke harness
-|-- src/                  # Current modular C implementation
-|   |-- main.c            # CLI flags and lifecycle wiring
-|   |-- window.c          # X11 window, render loop, socket protocol
-|   |-- roamer.c          # State machine and behavior
-|   |-- drawing.c         # Pixel-art rendering and speech bubble
-|   |-- daemon.c          # PID files, signals, daemon fork
-|   `-- *.h
+|-- src/                  # Current Rust implementation
+|   |-- main.rs           # CLI flags and lifecycle wiring
+|   |-- window/           # X11 window, render loop, input shaping
+|   |-- socket/           # Unix socket protocol and server
+|   |-- state/            # Movement and animation state transitions
+|   |-- drawing/          # Cairo/Pango rendering and speech bubble
+|   |-- daemon/           # PID files, signals, daemon fork
+|   `-- mascot/           # Pixel-art frames and palette
+|-- src_c/                # Archived C implementation/reference
 `-- agent/
     |-- agent.py          # LangGraph/OpenAI agent runner
     |-- config.py         # Config paths and defaults
@@ -58,18 +61,21 @@ UTF-8 speech text layout.
     `-- requirements.txt
 ```
 
-The Makefile builds from `src/*.c`; treat the top-level `roamer.c` as a legacy
-prototype unless you intentionally decide to refresh or remove it.
+The Makefile builds the Rust crate with Cargo; treat `src_c/` and the top-level
+`roamer.c` as archived C references unless you intentionally decide to refresh
+or remove them.
 
 ## Requirements
 
 Native build dependencies:
 
 ```bash
-sudo apt install build-essential pkg-config \
+sudo apt install build-essential cargo rustc pkg-config \
   libx11-dev libxext-dev libxfixes-dev libxrender-dev libcairo2-dev \
   libpango1.0-dev
 ```
+
+The crate uses Rust 2024 edition, so use Rust 1.85 or newer.
 
 Optional Python agent dependencies:
 
@@ -528,7 +534,7 @@ When installed, `roamer-ask` uses `~/.roamer/venv/bin/python` if present.
 
 ## Roamer Socket Protocol
 
-The C process listens on `~/.roamer/roamer.sock` and accepts newline-delimited
+The Rust process listens on `~/.roamer/roamer.sock` and accepts newline-delimited
 commands:
 
 ```text
@@ -564,9 +570,10 @@ make test
 
 Keep native changes focused in `src/`. Important behavior boundaries:
 
-- `src/window.c` owns X11 setup, input shaping, frame timing, and socket parsing.
-- `src/roamer.c` owns movement and state transitions.
-- `src/drawing.c` owns visual rendering.
+- `src/window/` owns X11 setup, input shaping, frame timing, and event handling.
+- `src/socket/` owns the Unix socket protocol and command parsing.
+- `src/state/` owns movement and state transitions.
+- `src/drawing/` owns visual rendering and speech bubble layout.
 - `agent/tools.py` can execute local shell commands, read/write files, and open
   apps, so changes there need extra safety review.
 
@@ -580,8 +587,9 @@ harness lives in `docs/harness-roadmap.md`.
 - `scripts/smoke.sh` starts `roamer` with a temporary `HOME`, waits for
   `~/.roamer/roamer.sock`, sends state and text commands, verifies the process
   stays alive, and cleans up.
-- `make test` compiles the C binary, syntax-checks Python and shell scripts,
-  checks the control client, and runs the smoke harness.
+- `make test` compiles the Rust binary, runs Rust unit tests, syntax-checks
+  Python and shell scripts, checks the control client, and runs the smoke
+  harness.
 - `agent/harness.py` provides the first agent harness primitives: workspace
   context gathering, project guidance loading, per-run JSONL tracing, and
   tool-result truncation.
@@ -638,8 +646,7 @@ python3 scripts/roamerctl.py state done
 
 Current maintenance notes:
 
-- `make -B` can surface a warning about copying long socket paths into
-  `sockaddr_un.sun_path`; keep an eye on this if runtime paths become longer or
-  configurable.
+- Unix socket paths still have platform length limits; keep an eye on this if
+  runtime paths become longer or configurable.
 - The checked-in `venv/`, `build/`, and `roamer` binary are generated artifacts;
   avoid using them as source of truth.

@@ -1,17 +1,17 @@
-pub mod x11_window;
-pub mod input;
 pub mod event_loop;
+pub mod input;
+pub mod x11_window;
 
-pub use x11_window::X11Window;
-use crate::state::Roamer;
 use crate::drawing::SpeechLayout;
-use std::os::fd::AsRawFd;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::process::Command;
-use x11::xlib;
-use nix::sys::select::{select, FdSet};
+use crate::state::Roamer;
+use nix::sys::select::{FdSet, select};
 use nix::sys::time::{TimeVal, TimeValLike};
+use std::os::fd::AsRawFd;
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use x11::xlib;
+pub use x11_window::X11Window;
 
 pub fn window_run(w: &mut X11Window, r: &mut Roamer) {
     let x11_fd = unsafe { xlib::XConnectionNumber(w.dpy) };
@@ -42,7 +42,12 @@ pub fn window_run(w: &mut X11Window, r: &mut Roamer) {
 
         // 3. Compute Speech Bubble Layout for shape input and drawing
         let mut speech = SpeechLayout::default();
-        crate::drawing::bubble::roamer_get_speech_layout(&w.back_cr, r, w.screen_width, &mut speech);
+        crate::drawing::bubble::roamer_get_speech_layout(
+            &w.back_cr,
+            r,
+            w.screen_width,
+            &mut speech,
+        );
 
         // 4. Update Window Shape Input Region (Click-through)
         unsafe {
@@ -54,7 +59,7 @@ pub fn window_run(w: &mut X11Window, r: &mut Roamer) {
         w.back_cr.set_source_rgba(0.0, 0.0, 0.0, 0.0);
         let _ = w.back_cr.paint();
         w.back_cr.set_operator(cairo::Operator::Over);
-        
+
         crate::drawing::canvas::roamer_draw(&w.back_cr, r, w.screen_width);
 
         // 6. Blit Back Buffer to Front Window
@@ -93,20 +98,22 @@ pub fn window_run(w: &mut X11Window, r: &mut Roamer) {
             Some(&mut timeout),
         );
 
-        if let Ok(n) = select_ret {
-            if n > 0 {
-                // Check new connections
-                let has_conn = unsafe { read_fds.contains(std::os::fd::BorrowedFd::borrow_raw(listener_fd)) };
-                if has_conn {
-                    w.socket_server.handle_connections();
-                }
-                // Check client commands
-                if let Some(ref client) = w.socket_server.client {
-                    let client_fd = client.as_raw_fd();
-                    let has_data = unsafe { read_fds.contains(std::os::fd::BorrowedFd::borrow_raw(client_fd)) };
-                    if has_data {
-                        w.socket_server.handle_client_data(r);
-                    }
+        if let Ok(n) = select_ret
+            && n > 0
+        {
+            // Check new connections
+            let has_conn =
+                unsafe { read_fds.contains(std::os::fd::BorrowedFd::borrow_raw(listener_fd)) };
+            if has_conn {
+                w.socket_server.handle_connections();
+            }
+            // Check client commands
+            if let Some(ref client) = w.socket_server.client {
+                let client_fd = client.as_raw_fd();
+                let has_data =
+                    unsafe { read_fds.contains(std::os::fd::BorrowedFd::borrow_raw(client_fd)) };
+                if has_data {
+                    w.socket_server.handle_client_data(r);
                 }
             }
         }
@@ -117,10 +124,10 @@ fn check_music_playback() -> bool {
     let script = "playing=0; for service in $(busctl --user list 2>/dev/null | grep org.mpris.MediaPlayer2 | awk '{print $1}'); do \
                   if busctl --user get-property \"$service\" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player PlaybackStatus 2>/dev/null | grep -q \"Playing\"; then \
                   playing=1; break; fi; done; echo \"$playing\"";
-    if let Ok(output) = Command::new("sh").arg("-c").arg(script).output() {
-        if let Ok(stdout) = std::str::from_utf8(&output.stdout) {
-            return stdout.trim().starts_with('1');
-        }
+    if let Ok(output) = Command::new("sh").arg("-c").arg(script).output()
+        && let Ok(stdout) = std::str::from_utf8(&output.stdout)
+    {
+        return stdout.trim().starts_with('1');
     }
     false
 }

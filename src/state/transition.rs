@@ -53,7 +53,7 @@ pub fn roamer_set_agent_state(r: &mut Roamer, state: RoamerState) {
     r.state_timer = 0;
     if state == RoamerState::Done {
         r.state_duration = 60; // 3 seconds at 20 fps
-        r.jump_vy = -4.0;      // small happy hop
+        r.jump_vy = -4.0; // small happy hop
         r.jump_y = 0.0;
     }
 }

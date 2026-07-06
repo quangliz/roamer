@@ -1,11 +1,11 @@
-use std::ptr;
-use std::ffi::CString;
-use x11::xlib;
-use x11::xrender;
-use x11::xfixes;
 use crate::socket::SocketServer;
 use cairo;
 use cairo_sys;
+use std::ffi::CString;
+use std::ptr;
+use x11::xfixes;
+use x11::xlib;
+use x11::xrender;
 
 pub const SHAPE_INPUT: i32 = 2;
 pub const SHAPE_SET: i32 = 0;
@@ -50,7 +50,10 @@ impl X11Window {
             wa.background_pixel = 0;
             wa.border_pixel = 0;
 
-            let mask = xlib::CWOverrideRedirect | xlib::CWColormap | xlib::CWBackPixel | xlib::CWBorderPixel;
+            let mask = xlib::CWOverrideRedirect
+                | xlib::CWColormap
+                | xlib::CWBackPixel
+                | xlib::CWBorderPixel;
             let win = xlib::XCreateWindow(
                 dpy,
                 root,
@@ -67,8 +70,16 @@ impl X11Window {
             );
 
             // Window type: DOCK (always on top, unmanaged)
-            let wm_type = xlib::XInternAtom(dpy, CString::new("_NET_WM_WINDOW_TYPE").unwrap().as_ptr(), xlib::False);
-            let wm_type_dock = xlib::XInternAtom(dpy, CString::new("_NET_WM_WINDOW_TYPE_DOCK").unwrap().as_ptr(), xlib::False);
+            let wm_type = xlib::XInternAtom(
+                dpy,
+                CString::new("_NET_WM_WINDOW_TYPE").unwrap().as_ptr(),
+                xlib::False,
+            );
+            let wm_type_dock = xlib::XInternAtom(
+                dpy,
+                CString::new("_NET_WM_WINDOW_TYPE_DOCK").unwrap().as_ptr(),
+                xlib::False,
+            );
             xlib::XChangeProperty(
                 dpy,
                 win,
@@ -81,9 +92,21 @@ impl X11Window {
             );
 
             // Keep above + sticky
-            let wm_state = xlib::XInternAtom(dpy, CString::new("_NET_WM_STATE").unwrap().as_ptr(), xlib::False);
-            let wm_above = xlib::XInternAtom(dpy, CString::new("_NET_WM_STATE_ABOVE").unwrap().as_ptr(), xlib::False);
-            let wm_sticky = xlib::XInternAtom(dpy, CString::new("_NET_WM_STATE_STICKY").unwrap().as_ptr(), xlib::False);
+            let wm_state = xlib::XInternAtom(
+                dpy,
+                CString::new("_NET_WM_STATE").unwrap().as_ptr(),
+                xlib::False,
+            );
+            let wm_above = xlib::XInternAtom(
+                dpy,
+                CString::new("_NET_WM_STATE_ABOVE").unwrap().as_ptr(),
+                xlib::False,
+            );
+            let wm_sticky = xlib::XInternAtom(
+                dpy,
+                CString::new("_NET_WM_STATE_STICKY").unwrap().as_ptr(),
+                xlib::False,
+            );
             let states = [wm_above, wm_sticky];
             xlib::XChangeProperty(
                 dpy,
@@ -97,8 +120,16 @@ impl X11Window {
             );
 
             // Skip taskbar / pager
-            let wm_skip_tb = xlib::XInternAtom(dpy, CString::new("_NET_WM_STATE_SKIP_TASKBAR").unwrap().as_ptr(), xlib::False);
-            let wm_skip_pg = xlib::XInternAtom(dpy, CString::new("_NET_WM_STATE_SKIP_PAGER").unwrap().as_ptr(), xlib::False);
+            let wm_skip_tb = xlib::XInternAtom(
+                dpy,
+                CString::new("_NET_WM_STATE_SKIP_TASKBAR").unwrap().as_ptr(),
+                xlib::False,
+            );
+            let wm_skip_pg = xlib::XInternAtom(
+                dpy,
+                CString::new("_NET_WM_STATE_SKIP_PAGER").unwrap().as_ptr(),
+                xlib::False,
+            );
             let skip = [wm_skip_tb, wm_skip_pg];
             xlib::XChangeProperty(
                 dpy,
@@ -117,7 +148,11 @@ impl X11Window {
             xfixes::XFixesDestroyRegion(dpy, region);
 
             xlib::XStoreName(dpy, win, CString::new("Roamer").unwrap().as_ptr());
-            xlib::XSelectInput(dpy, win, xlib::EnterWindowMask | xlib::LeaveWindowMask | xlib::ButtonPressMask);
+            xlib::XSelectInput(
+                dpy,
+                win,
+                xlib::EnterWindowMask | xlib::LeaveWindowMask | xlib::ButtonPressMask,
+            );
             xlib::XMapWindow(dpy, win);
             xlib::XFlush(dpy);
 
@@ -132,18 +167,16 @@ impl X11Window {
                 screen_width,
                 screen_height,
             );
-            
+
             let surface = cairo::Surface::from_raw_full(raw_surface)
                 .map_err(|e| format!("Failed to create Cairo surface: {:?}", e))?;
             let cr = cairo::Context::new(&surface)
                 .map_err(|e| format!("Failed to create Cairo context: {:?}", e))?;
 
             // Create offscreen back buffer
-            let back_surface = cairo::ImageSurface::create(
-                cairo::Format::ARgb32,
-                screen_width,
-                screen_height,
-            ).map_err(|e| format!("Failed to create back buffer surface: {:?}", e))?;
+            let back_surface =
+                cairo::ImageSurface::create(cairo::Format::ARgb32, screen_width, screen_height)
+                    .map_err(|e| format!("Failed to create back buffer surface: {:?}", e))?;
             let back_cr = cairo::Context::new(&back_surface)
                 .map_err(|e| format!("Failed to create back buffer context: {:?}", e))?;
 
@@ -182,7 +215,10 @@ unsafe fn find_argb_visual(dpy: *mut xlib::Display, scr: i32) -> (*mut xlib::Vis
         if xlib::XMatchVisualInfo(dpy, scr, 32, xlib::TrueColor, &mut vinfo) != 0 {
             (vinfo.visual, 32)
         } else {
-            (xlib::XDefaultVisual(dpy, scr), xlib::XDefaultDepth(dpy, scr))
+            (
+                xlib::XDefaultVisual(dpy, scr),
+                xlib::XDefaultDepth(dpy, scr),
+            )
         }
     }
 }

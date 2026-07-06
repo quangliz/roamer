@@ -1,5 +1,5 @@
-use crate::state::{Roamer, RoamerState, CHAR_W};
 use crate::state::transition::enter_random_state;
+use crate::state::{CHAR_W, Roamer, RoamerState};
 use std::process::Command;
 
 pub fn roamer_update(r: &mut Roamer, screen_width: i32) {
@@ -75,9 +75,7 @@ fn update_idle(r: &mut Roamer) {
 
 fn update_looking(r: &mut Roamer) {
     r.state_timer += 1;
-    if r.state_timer == r.state_duration / 3 {
-        r.direction *= -1;
-    } else if r.state_timer == (r.state_duration * 2) / 3 {
+    if r.state_timer == r.state_duration / 3 || r.state_timer == (r.state_duration * 2) / 3 {
         r.direction *= -1;
     }
     if r.state_timer > r.state_duration {
@@ -150,7 +148,8 @@ fn update_done(r: &mut Roamer) {
 fn update_hover(r: &mut Roamer) {
     r.state_timer += 1;
     r.walk_cycle += 0.05;
-    if r.state_timer == 20 { // 1 second at 20 fps
+    if r.state_timer == 20 {
+        // 1 second at 20 fps
         launch_roamer_ask();
         r.state = RoamerState::Walking;
         r.state_timer = 0;
@@ -163,12 +162,12 @@ fn update_speaking(r: &mut Roamer) {
 }
 
 pub fn launch_roamer_ask() {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/usr/local".to_string());
-    let bin_path = format!("{}/.roamer/bin/roamer-ask", home);
-    
-    // Spawn in the background asynchronously
-    let _ = Command::new("sh")
-        .arg("-c")
-        .arg(format!("{} &", bin_path))
-        .spawn();
+    let bin_path = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("/usr/local"))
+        .join(".roamer")
+        .join("bin")
+        .join("roamer-ask");
+
+    let _ = Command::new(bin_path).spawn();
 }

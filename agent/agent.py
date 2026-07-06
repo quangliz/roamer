@@ -148,7 +148,7 @@ def load_agent_runtime():
         **load_memory_runtime(),
     }
 
-# Send state signals to C roamer Unix socket. Keep one connection open so
+# Send state signals to the native roamer Unix socket. Keep one connection open so
 # rapid STATE/TEXT updates preserve order during streaming.
 def send_roamer_lines(lines: list[str]):
     global _roamer_socket

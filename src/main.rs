@@ -1,11 +1,11 @@
-pub mod mascot;
-pub mod state;
 pub mod daemon;
-pub mod socket;
-pub mod window;
 pub mod drawing;
+pub mod mascot;
+pub mod socket;
+pub mod state;
+pub mod window;
 
-use crate::state::{Roamer, CHAR_H};
+use crate::state::{CHAR_H, Roamer};
 use crate::window::X11Window;
 use nix::sys::signal::{self, Signal};
 use nix::unistd::Pid;
@@ -55,7 +55,7 @@ fn main() {
     // Daemonize if requested
     if daemon_mode {
         match daemon::daemon_fork() {
-            Ok(0) => {} // child continues
+            Ok(0) => {}                     // child continues
             Ok(_) => std::process::exit(0), // parent exits
             Err(e) => {
                 eprintln!("Failed to daemonize: {}", e);

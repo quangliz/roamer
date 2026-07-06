@@ -1,7 +1,12 @@
 use pango::FontDescription;
 use pangocairo::functions::{create_layout, show_layout};
 
-pub fn create_text_layout(cr: &cairo::Context, text: &str, max_width: f64, font_size: i32) -> pango::Layout {
+pub fn create_text_layout(
+    cr: &cairo::Context,
+    text: &str,
+    max_width: f64,
+    font_size: i32,
+) -> pango::Layout {
     let layout = create_layout(cr);
     let mut font = FontDescription::new();
     font.set_family("DejaVu Sans Mono, monospace");
@@ -15,7 +20,11 @@ pub fn create_text_layout(cr: &cairo::Context, text: &str, max_width: f64, font_
     layout
 }
 
-pub fn get_wrapped_text_dimensions(cr: &cairo::Context, text: &str, max_text_width: f64) -> (f64, f64) {
+pub fn get_wrapped_text_dimensions(
+    cr: &cairo::Context,
+    text: &str,
+    max_text_width: f64,
+) -> (f64, f64) {
     let layout = create_text_layout(cr, text, max_text_width, 12);
     let (w, h) = layout.pixel_size();
     (w as f64, h as f64)

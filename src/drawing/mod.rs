@@ -1,5 +1,5 @@
-pub mod canvas;
 pub mod bubble;
+pub mod canvas;
 pub mod text;
 
 #[derive(Clone, Copy, Debug, Default)]

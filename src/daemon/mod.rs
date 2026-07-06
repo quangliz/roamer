@@ -1,7 +1,7 @@
 pub mod pid;
 pub mod signals;
 
-pub use pid::{daemon_read_pid, daemon_write_pid, daemon_remove_pid};
+pub use pid::{daemon_read_pid, daemon_remove_pid, daemon_write_pid};
 pub use signals::{daemon_setup_signals, request_quit, should_quit};
 
 pub fn daemon_fork() -> Result<i32, String> {
@@ -14,7 +14,7 @@ pub fn daemon_fork() -> Result<i32, String> {
             println!("Roamer started in background (PID {})", pid);
             return Ok(1); // parent
         }
-        
+
         // child process
         libc::setsid();
         let dev_null = std::ffi::CString::new("/dev/null").unwrap();
