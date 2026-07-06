@@ -23,6 +23,7 @@ DEFAULT_CONFIG = {
     "stream_bubble_updates": False,
     "trace_enabled": True,
     "trace_dir": os.path.join(CONFIG_DIR, "traces"),
+    "trace_feedback_path": os.path.join(CONFIG_DIR, "trace_feedback.jsonl"),
     "trace_preview_chars": 1000,
     "harness_context_enabled": True,
     "workspace_summary_enabled": True,
@@ -33,6 +34,9 @@ DEFAULT_CONFIG = {
     "network_read_approval_required": False,
     "external_tool_policies": {},
     "mcp_servers": {},
+    "mcp_catalog_enabled": True,
+    "mcp_catalog_max_chars": 6000,
+    "mcp_tool_schema_max_chars": 1000,
     "skills_enabled": True,
     "skill_dirs": [
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills"),

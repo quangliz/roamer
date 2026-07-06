@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,15 @@ class TraceIssue:
     event_index: int | None = None
 
 
+@dataclass
+class TraceFeedback:
+    trace_path: str
+    rating: str
+    note: str = ""
+    source: str = "user"
+    created_at: str = ""
+
+
 ISSUE_RECOMMENDATIONS = {
     "tool_budget_exhausted": "Review max_tool_rounds, tool prompts, and whether a narrower skill should guide the workflow.",
     "missing_final_response": "Ensure every error or budget path returns a final user-facing response before STATE done.",
@@ -27,6 +37,33 @@ ISSUE_RECOMMENDATIONS = {
     "missing_run_end": "Inspect crashes, exits, and signal paths that bypass run_end tracing.",
     "empty_trace": "Confirm tracing is enabled and RunTracer can write to trace_dir.",
 }
+
+VALID_FEEDBACK_RATINGS = {
+    "pass": "pass",
+    "passed": "pass",
+    "good": "pass",
+    "success": "pass",
+    "ok": "pass",
+    "fail": "fail",
+    "failed": "fail",
+    "bad": "fail",
+    "error": "fail",
+    "needs_work": "fail",
+    "unknown": "unknown",
+    "skip": "unknown",
+}
+
+
+def _utc_now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def normalize_feedback_rating(rating: str) -> str:
+    return VALID_FEEDBACK_RATINGS.get(str(rating).strip().lower(), "unknown")
+
+
+def canonical_trace_path(path: str) -> str:
+    return str(Path(os.path.expanduser(path)).resolve())
 
 
 def discover_trace_paths(trace_dir: str, limit: int = 20) -> list[str]:
@@ -62,6 +99,59 @@ def load_trace(path: str) -> list[dict[str, Any]]:
             if isinstance(event, dict):
                 events.append(event)
     return events
+
+
+def append_trace_feedback(feedback_path: str, trace_path: str, rating: str, note: str = "", source: str = "user") -> TraceFeedback:
+    feedback = TraceFeedback(
+        trace_path=canonical_trace_path(trace_path),
+        rating=normalize_feedback_rating(rating),
+        note=str(note or "").strip(),
+        source=str(source or "user").strip() or "user",
+        created_at=_utc_now(),
+    )
+    target = Path(os.path.expanduser(feedback_path))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(feedback.__dict__, ensure_ascii=False) + "\n")
+    return feedback
+
+
+def load_trace_feedback(feedback_path: str) -> list[TraceFeedback]:
+    path = Path(os.path.expanduser(feedback_path))
+    if not path.is_file():
+        return []
+    feedback = []
+    with path.open("r", encoding="utf-8") as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(item, dict):
+                continue
+            trace_path = item.get("trace_path")
+            if not trace_path:
+                continue
+            feedback.append(
+                TraceFeedback(
+                    trace_path=canonical_trace_path(str(trace_path)),
+                    rating=normalize_feedback_rating(str(item.get("rating", "unknown"))),
+                    note=str(item.get("note", "") or ""),
+                    source=str(item.get("source", "user") or "user"),
+                    created_at=str(item.get("created_at", "") or ""),
+                )
+            )
+    return feedback
+
+
+def latest_feedback_by_trace(feedback: list[TraceFeedback]) -> dict[str, TraceFeedback]:
+    latest: dict[str, TraceFeedback] = {}
+    for item in feedback:
+        latest[item.trace_path] = item
+    return latest
 
 
 def _is_raw_markdown_table_separator(text: str) -> bool:
@@ -222,11 +312,13 @@ def format_trace_report(path: str, events: list[dict[str, Any]], issues: list[Tr
     return "\n".join(lines)
 
 
-def evaluate_trace_paths(paths: list[str]) -> dict[str, Any]:
+def evaluate_trace_paths(paths: list[str], feedback: list[TraceFeedback] | None = None) -> dict[str, Any]:
     issue_counts: Counter[str] = Counter()
     severity_counts: Counter[str] = Counter()
+    feedback_counts: Counter[str] = Counter()
     totals: Counter[str] = Counter()
     trace_results = []
+    feedback_map = latest_feedback_by_trace(feedback or [])
 
     for path in paths:
         events = load_trace(path)
@@ -242,8 +334,12 @@ def evaluate_trace_paths(paths: list[str]) -> dict[str, Any]:
                 "issues": issues,
                 "summary": counts,
                 "passed": not issues,
+                "feedback": feedback_map.get(canonical_trace_path(path)),
             }
         )
+        item_feedback = feedback_map.get(canonical_trace_path(path))
+        if item_feedback is not None:
+            feedback_counts[item_feedback.rating] += 1
 
     return {
         "trace_count": len(paths),
@@ -251,6 +347,7 @@ def evaluate_trace_paths(paths: list[str]) -> dict[str, Any]:
         "failed": sum(1 for result in trace_results if not result["passed"]),
         "issue_counts": dict(issue_counts),
         "severity_counts": dict(severity_counts),
+        "feedback_counts": dict(feedback_counts),
         "totals": dict(totals),
         "traces": trace_results,
     }
@@ -301,6 +398,22 @@ def format_retrospective_report(paths: list[str], aggregate: dict[str, Any]) -> 
             lines.append(f"- {code}: {count}")
     else:
         lines.append("\nRecurring issues: none")
+
+    feedback_counts = aggregate.get("feedback_counts", {})
+    if feedback_counts:
+        lines.append("\nHuman feedback:")
+        for rating, count in sorted(feedback_counts.items()):
+            lines.append(f"- {rating}: {count}")
+        failing_feedback = [
+            result for result in aggregate.get("traces", [])
+            if getattr(result.get("feedback"), "rating", "") == "fail"
+        ]
+        if failing_feedback:
+            lines.append("\nFail-labeled traces:")
+            for result in failing_feedback[:5]:
+                feedback = result["feedback"]
+                note = f" - {feedback.note}" if feedback.note else ""
+                lines.append(f"- {result['path']}{note}")
 
     lines.append("\nSuggested harness follow-ups:")
     lines.extend(retrospective_recommendations(issue_counts))

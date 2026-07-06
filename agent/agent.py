@@ -28,10 +28,12 @@ from context_state import (
     format_working_notes,
 )
 from trace_eval import (
+    append_trace_feedback,
     discover_trace_paths,
     evaluate_trace_events,
     evaluate_trace_paths,
     format_retrospective_report,
+    load_trace_feedback,
     format_trace_report,
     load_trace,
 )
@@ -73,6 +75,7 @@ def load_agent_runtime():
         from langgraph.graph.message import add_messages
         from langchain_openai import ChatOpenAI
         from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+        from mcp_client import discover_mcp_tool_catalog, format_mcp_tool_catalog
         from tools import ALL_TOOLS
     except ModuleNotFoundError as e:
         raise RuntimeError(
@@ -91,6 +94,8 @@ def load_agent_runtime():
         "SystemMessage": SystemMessage,
         "ToolMessage": ToolMessage,
         "ALL_TOOLS": ALL_TOOLS,
+        "discover_mcp_tool_catalog": discover_mcp_tool_catalog,
+        "format_mcp_tool_catalog": format_mcp_tool_catalog,
         **load_memory_runtime(),
     }
 
@@ -378,6 +383,8 @@ def run_agent(query: str):
     SystemMessage = runtime["SystemMessage"]
     ToolMessage = runtime["ToolMessage"]
     ALL_TOOLS = runtime["ALL_TOOLS"]
+    discover_mcp_tool_catalog = runtime["discover_mcp_tool_catalog"]
+    format_mcp_tool_catalog = runtime["format_mcp_tool_catalog"]
     init_db = runtime["init_db"]
     add_memory = runtime["add_memory"]
     query_memory = runtime["query_memory"]
@@ -454,6 +461,23 @@ def run_agent(query: str):
         enabled=bool(working_context),
         chars=len(working_context),
     )
+
+    mcp_context = ""
+    if config_bool(config, "mcp_catalog_enabled", True) and config.get("mcp_servers"):
+        schema_max_chars = config_int(config, "mcp_tool_schema_max_chars", 1000)
+        catalog_max_chars = config_int(config, "mcp_catalog_max_chars", 6000)
+        try:
+            mcp_catalog = discover_mcp_tool_catalog(config, schema_max_chars=schema_max_chars)
+            mcp_context = format_mcp_tool_catalog(mcp_catalog, max_chars=catalog_max_chars)
+            tracer.emit(
+                "mcp_catalog_collected",
+                server_count=len(mcp_catalog),
+                tool_count=sum(len(server.get("tools", [])) for server in mcp_catalog),
+                error_count=sum(1 for server in mcp_catalog if server.get("error")),
+                chars=len(mcp_context),
+            )
+        except Exception as e:
+            tracer.emit("mcp_catalog_error", error=str(e))
         
     # 2. Setup system prompt
     harness_context = build_harness_context(harness_settings)
@@ -462,7 +486,7 @@ def run_agent(query: str):
         enabled=bool(harness_context),
         chars=len(harness_context),
     )
-    prompt_parts = [config["system_prompt"], harness_context, working_context, memory_context]
+    prompt_parts = [config["system_prompt"], harness_context, working_context, mcp_context, memory_context]
     system_prompt = "\n\n".join(part.strip() for part in prompt_parts if part and part.strip())
     
     # 3. Define LangGraph nodes
@@ -785,6 +809,9 @@ if __name__ == "__main__":
     parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
     parser.add_argument("--trace-retrospective", nargs="*", help="Evaluate multiple JSONL traces, or omit paths to use recent traces")
     parser.add_argument("--trace-limit", type=int, default=20, help="Maximum recent traces for --trace-retrospective with no paths")
+    parser.add_argument("--trace-feedback", type=str, help="Attach human feedback to a Roamer JSONL trace and exit")
+    parser.add_argument("--feedback-rating", type=str, default="unknown", help="Feedback rating for --trace-feedback: pass, fail, or unknown")
+    parser.add_argument("--feedback-note", type=str, default="", help="Optional note for --trace-feedback")
     args = parser.parse_args()
     if args.list_memories:
         runtime = load_memory_runtime()
@@ -813,6 +840,16 @@ if __name__ == "__main__":
         print(format_trace_report(args.trace_report, events, issues))
         if any(issue.severity == "error" for issue in issues):
             sys.exit(1)
+    elif args.trace_feedback:
+        config = load_config()
+        feedback_path = os.path.expanduser(config.get("trace_feedback_path", "~/.roamer/trace_feedback.jsonl"))
+        feedback = append_trace_feedback(
+            feedback_path,
+            args.trace_feedback,
+            args.feedback_rating,
+            note=args.feedback_note,
+        )
+        print(f"Recorded {feedback.rating} feedback for {feedback.trace_path}.")
     elif args.trace_retrospective is not None:
         config = load_config()
         harness_settings = HarnessSettings.from_config(config)
@@ -820,7 +857,8 @@ if __name__ == "__main__":
             harness_settings.trace_dir,
             limit=args.trace_limit,
         )
-        aggregate = evaluate_trace_paths(paths)
+        feedback_path = os.path.expanduser(config.get("trace_feedback_path", "~/.roamer/trace_feedback.jsonl"))
+        aggregate = evaluate_trace_paths(paths, feedback=load_trace_feedback(feedback_path))
         print(format_retrospective_report(paths, aggregate))
         if aggregate["failed"]:
             sys.exit(1)

@@ -26,6 +26,9 @@ describe a similar control plane around the model:
 - OpenAI agent improvement loop: start with real traces, add feedback/evals,
   and use that evidence to propose targeted harness changes.
   https://developers.openai.com/cookbook/examples/agents_sdk/agent_improvement_loop
+- OpenAI agent evals: start with traces while debugging behavior, then add
+  graders, datasets, and eval runs as the workflow matures.
+  https://developers.openai.com/api/docs/guides/agent-evals
 - Anthropic effective agents: the core building block is an augmented LLM with
   retrieval, tools, and memory; start simple and add agentic complexity only
   when it improves the task.
@@ -178,8 +181,12 @@ Status: first stdio-adapter pass implemented.
 - Expose configured MCP servers through `list_mcp_tools` and `call_mcp_tool`;
   `call_mcp_tool` is policy-gated by `mcp_servers` and
   `external_tool_policies`.
-- Follow-up: add Streamable HTTP/OAuth support and richer dynamic tool binding
-  once concrete integrations are selected.
+- Add run-start MCP catalog discovery so enabled server/tool schemas are added
+  to the harness context and traced as `mcp_catalog_collected`.
+- Keep execution behind `call_mcp_tool` for now so dynamic schemas do not bypass
+  approval and policy checks.
+- Follow-up: add Streamable HTTP/OAuth support and richer direct tool binding
+  once concrete integrations are selected and schema conversion can be tested.
 
 ### M5: Evaluations and Retrospectives
 
@@ -194,13 +201,16 @@ Status: first trace-eval pass implemented.
   `python3 agent/agent.py --trace-report <trace.jsonl>`.
 - Add offline trace retrospectives through
   `python3 agent/agent.py --trace-retrospective [trace.jsonl ...]`.
+- Add local human feedback labels through
+  `python3 agent/agent.py --trace-feedback <trace.jsonl> --feedback-rating pass|fail`.
 - Add fixture-style regression checks in `scripts/check_trace_eval.py` for loop
   exhaustion, missing final response, unsafe policy decisions, rejected tool
   execution, malformed trace JSON, and raw Markdown table separators.
 - Retrospectives aggregate recurring issues into proposed config, skill, or
   project-guidance follow-ups.
-- Follow-up: add human labels and model-scored evals once enough real traces
-  exist to justify a less deterministic evaluator.
+- Follow-up: turn labeled traces into replayable eval fixtures and add
+  model-scored evals once enough real traces exist to justify a less
+  deterministic evaluator.
 
 ## Design Principles
 

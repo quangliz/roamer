@@ -8,12 +8,15 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT_DIR, "agent"))
 
 from trace_eval import (
+    append_trace_feedback,
     discover_trace_paths,
     evaluate_trace_events,
     evaluate_trace_paths,
     format_retrospective_report,
     format_trace_report,
     load_trace,
+    load_trace_feedback,
+    normalize_feedback_rating,
     retrospective_recommendations,
     summarize_trace,
 )
@@ -81,6 +84,9 @@ def main():
 
     no_end = [{"event": "run_start"}]
     assert "missing_run_end" in codes(evaluate_trace_events(no_end))
+    assert normalize_feedback_rating("good") == "pass"
+    assert normalize_feedback_rating("bad") == "fail"
+    assert normalize_feedback_rating("wat") == "unknown"
 
     with tempfile.TemporaryDirectory() as tmpdir:
         trace_path = os.path.join(tmpdir, "ok.jsonl")
@@ -96,14 +102,24 @@ def main():
             f.write("{bad json\n")
         assert "malformed_trace_json" in codes(evaluate_trace_events(load_trace(bad_path)))
 
-        aggregate = evaluate_trace_paths([trace_path, bad_path])
+        feedback_path = os.path.join(tmpdir, "feedback.jsonl")
+        feedback = append_trace_feedback(feedback_path, bad_path, "bad", note="Bad tool path.")
+        assert feedback.rating == "fail"
+        loaded_feedback = load_trace_feedback(feedback_path)
+        assert len(loaded_feedback) == 1
+        assert loaded_feedback[0].note == "Bad tool path."
+
+        aggregate = evaluate_trace_paths([trace_path, bad_path], feedback=loaded_feedback)
         assert aggregate["trace_count"] == 2
         assert aggregate["passed"] == 1
         assert aggregate["failed"] == 1
         assert aggregate["issue_counts"]["malformed_trace_json"] == 1
+        assert aggregate["feedback_counts"]["fail"] == 1
         retro = format_retrospective_report([trace_path, bad_path], aggregate)
         assert "Suggested harness follow-ups" in retro
         assert "malformed_trace_json" in retro
+        assert "Human feedback" in retro
+        assert "Bad tool path." in retro
         assert retrospective_recommendations({})[0].startswith("- No recurring")
 
     print("trace eval checks passed")

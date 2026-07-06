@@ -8,7 +8,13 @@ import textwrap
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT_DIR, "agent"))
 
-from mcp_client import call_mcp_tool_from_config, get_mcp_server_configs, list_mcp_tools_from_config
+from mcp_client import (
+    call_mcp_tool_from_config,
+    discover_mcp_tool_catalog,
+    format_mcp_tool_catalog,
+    get_mcp_server_configs,
+    list_mcp_tools_from_config,
+)
 
 
 FAKE_SERVER = r'''
@@ -103,6 +109,16 @@ def main():
 
         blocked = call_mcp_tool_from_config(config, "fake", "hidden", {})
         assert "not enabled" in blocked
+
+        catalog = discover_mcp_tool_catalog(config, schema_max_chars=500)
+        assert catalog[0]["server"] == "fake"
+        assert catalog[0]["tools"][0]["name"] == "echo"
+        rendered_catalog = format_mcp_tool_catalog(catalog, max_chars=2000)
+        assert "Discovered MCP tool catalog" in rendered_catalog
+        assert "[fake] echo" in rendered_catalog
+        assert '"message"' in rendered_catalog
+        truncated_catalog = format_mcp_tool_catalog(catalog, max_chars=120)
+        assert "catalog truncated" in truncated_catalog
 
         assert "not configured" in list_mcp_tools_from_config(config, "missing")
         assert "disabled" in list_mcp_tools_from_config(config, "disabled")

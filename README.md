@@ -176,12 +176,16 @@ or store it in `~/.roamer/config.json`:
   "history_max_messages": 16,
   "history_summary_max_entries": 12,
   "trace_enabled": true,
+  "trace_feedback_path": "~/.roamer/trace_feedback.jsonl",
   "harness_context_enabled": true,
   "tool_approval_mode": "on_request",
   "tool_approval_timeout_seconds": 120,
   "network_read_approval_required": false,
   "external_tool_policies": {},
   "mcp_servers": {},
+  "mcp_catalog_enabled": true,
+  "mcp_catalog_max_chars": 6000,
+  "mcp_tool_schema_max_chars": 1000,
   "skills_enabled": true,
   "skill_metadata_max_bytes": 8000,
   "memory_store_policy": "salient",
@@ -202,6 +206,7 @@ only after the full response is available.
 Harness settings add observability and context control:
 
 - `trace_enabled` writes JSONL traces to `~/.roamer/traces/`.
+- `trace_feedback_path` stores local human feedback labels for traces.
 - `harness_context_enabled` adds a workspace summary and nearby
   `AGENTS.override.md`/`AGENTS.md` guidance to the model prompt.
 - `project_doc_max_bytes` caps how much project guidance is loaded.
@@ -229,6 +234,9 @@ Harness settings add observability and context control:
   `startup_timeout_sec`, `tool_timeout_sec`, `default_tools_approval_mode`,
   and per-tool `tools.<name>.approval_mode`. Streamable HTTP and OAuth are not
   supported yet.
+- `mcp_catalog_enabled` discovers configured MCP tool schemas at run start and
+  adds a compact catalog to the harness prompt. `mcp_catalog_max_chars` caps the
+  whole catalog, and `mcp_tool_schema_max_chars` caps each tool schema.
 - `skills_enabled` lists reusable workflow skills in the harness context.
   Roamer loads only each skill's name, description, and `SKILL.md` path. When a
   skill matches the task, the agent can read that specific file with
@@ -289,6 +297,7 @@ python3 agent/agent.py --forget-memory 12
 python3 agent/agent.py --list-working-notes
 python3 agent/agent.py --clear-working-notes
 python3 agent/agent.py --trace-report ~/.roamer/traces/20260706-120000-1234.jsonl
+python3 agent/agent.py --trace-feedback ~/.roamer/traces/20260706-120000-1234.jsonl --feedback-rating fail --feedback-note "Wrong tool path"
 python3 agent/agent.py --trace-retrospective
 python3 agent/agent.py --trace-retrospective ~/.roamer/traces/*.jsonl
 ```
@@ -313,11 +322,17 @@ Trace retrospectives aggregate recent traces and turn recurring failure modes
 into suggested harness follow-ups. This is intentionally local and deterministic
 for now: it helps decide whether the next change belongs in config, a skill,
 project guidance, or the core loop before adding model-scored evals.
+Human feedback labels are stored in `trace_feedback.jsonl` and are included in
+retrospectives, so a trace that looks structurally clean can still be marked as
+needing work.
 
 MCP stdio servers can expose external work tools such as docs, issue trackers,
 or browser automation. The agent first uses `list_mcp_tools`, then calls a
 specific tool through `call_mcp_tool`. MCP calls are policy-gated by server/tool
-config and `external_tool_policies`, for example:
+config and `external_tool_policies`. When `mcp_catalog_enabled` is true, Roamer
+also discovers the available tool schemas at run start and includes a compact
+catalog in the prompt so the model can form valid `arguments_json` without
+guessing. Example:
 
 ```json
 {
