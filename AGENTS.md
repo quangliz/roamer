@@ -52,8 +52,8 @@ that source is correct. Rebuild or validate from source.
 
 `make test` compiles the C binary, checks Python and shell syntax, verifies the
 socket control client, and runs `scripts/smoke.sh`. The smoke harness starts the
-real roamer loop against a temporary `HOME` when `DISPLAY` is available. Without
-`DISPLAY`, it skips the live X11 portion cleanly.
+real roamer loop against a temporary `HOME` when `DISPLAY` is available and
+usable. Without an openable `DISPLAY`, it skips the live X11 portion cleanly.
 
 ## Runtime Contract
 
@@ -143,8 +143,9 @@ is unavailable, state that limitation and proceed from local evidence.
   `roamer-ask --mode <name>`, `ROAMER_CHOOSE_MODE=1`, and
   `roamer-ask --choose-mode`. It also exposes read-only quick actions:
   `--harness-status`, `--context-health`, and `--work-brief`, plus prompt slash
-  commands `/status`, `/health`, and `/work`; preserve fallback behavior when
-  changing the prompt UI.
+  commands `/status`, `/health`, and `/work`; prompt directives `/chat ...`,
+  `/assist ...`, `/act ...`, and `/mode <mode> ...` select a one-query mode.
+  Preserve fallback behavior when changing the prompt UI.
 
 ## Editing Guidelines
 

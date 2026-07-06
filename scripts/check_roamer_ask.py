@@ -75,6 +75,11 @@ def main():
         assert chosen.returncode == 0, chosen.stdout
         assert '"--query", "Think safely", "--mode", "chat"' in chosen.stdout
 
+        invalid_chosen = run([launcher, "--backend", "cli", "--choose-mode"], input="launch\nNope\n")
+        assert invalid_chosen.returncode == 2, invalid_chosen.stdout
+        assert "Unknown run mode" in invalid_chosen.stdout
+        assert '"--query"' not in invalid_chosen.stdout
+
         slash_status = run([launcher, "--backend", "cli"], input="/status\n")
         assert slash_status.returncode == 0, slash_status.stdout
         assert '"--harness-status"' in slash_status.stdout
@@ -87,6 +92,27 @@ def main():
         slash_work = run([launcher, "--backend", "cli"], input="/work\n")
         assert slash_work.returncode == 0, slash_work.stdout
         assert '"--work-brief"' in slash_work.stdout
+
+        slash_chat = run([launcher, "--backend", "cli"], input="/chat Think quietly\n")
+        assert slash_chat.returncode == 0, slash_chat.stdout
+        assert '"--query", "Think quietly", "--mode", "chat"' in slash_chat.stdout
+
+        slash_assist = run([launcher, "--backend", "cli"], input="/assist Help me decide\n")
+        assert slash_assist.returncode == 0, slash_assist.stdout
+        assert '"--query", "Help me decide", "--mode", "assist"' in slash_assist.stdout
+
+        slash_act = run([launcher, "--backend", "cli"], input="/act Do it\n")
+        assert slash_act.returncode == 0, slash_act.stdout
+        assert '"--query", "Do it", "--mode", "act"' in slash_act.stdout
+
+        slash_mode = run([launcher, "--backend", "cli"], input="/mode assist Help\n")
+        assert slash_mode.returncode == 0, slash_mode.stdout
+        assert '"--query", "Help", "--mode", "assist"' in slash_mode.stdout
+
+        slash_chat_status_text = run([launcher, "--backend", "cli"], input="/chat /status\n")
+        assert slash_chat_status_text.returncode == 0, slash_chat_status_text.stdout
+        assert '"--query", "/status", "--mode", "chat"' in slash_chat_status_text.stdout
+        assert '"--harness-status"' not in slash_chat_status_text.stdout
 
         env_choose = os.environ.copy()
         env_choose["ROAMER_INPUT_BACKEND"] = "cli"

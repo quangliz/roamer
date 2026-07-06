@@ -138,6 +138,38 @@ query_action() {
     esac
 }
 
+apply_query_mode_directive() {
+    LOWER_QUERY="$(printf '%s' "$QUERY" | tr '[:upper:]' '[:lower:]')"
+    case "$LOWER_QUERY" in
+        "/chat "*) MODE="chat"; QUERY="${QUERY:6}"; return 0 ;;
+        "/chat") MODE="chat"; QUERY=""; return 0 ;;
+        "/assist "*) MODE="assist"; QUERY="${QUERY:8}"; return 0 ;;
+        "/assist") MODE="assist"; QUERY=""; return 0 ;;
+        "/act "*) MODE="act"; QUERY="${QUERY:5}"; return 0 ;;
+        "/act") MODE="act"; QUERY=""; return 0 ;;
+        "/mode chat "*) MODE="chat"; QUERY="${QUERY:11}"; return 0 ;;
+        "/mode chat") MODE="chat"; QUERY=""; return 0 ;;
+        "/mode assist "*) MODE="assist"; QUERY="${QUERY:13}"; return 0 ;;
+        "/mode assist") MODE="assist"; QUERY=""; return 0 ;;
+        "/mode act "*) MODE="act"; QUERY="${QUERY:10}"; return 0 ;;
+        "/mode act") MODE="act"; QUERY=""; return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+validate_mode() {
+    case "$MODE" in
+        ""|chat|assist|act)
+            return 0
+            ;;
+        *)
+            echo "Unknown run mode: $MODE" >&2
+            usage
+            return 2
+            ;;
+    esac
+}
+
 is_truthy() {
     case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
         1|true|yes|on) return 0 ;;
@@ -168,15 +200,7 @@ parse_mode_result() {
     fi
 }
 
-case "$MODE" in
-    ""|chat|assist|act)
-        ;;
-    *)
-        echo "Unknown run mode: $MODE" >&2
-        usage
-        exit 2
-        ;;
-esac
+validate_mode || exit 2
 
 if [ -n "$ACTION" ]; then
     run_quick_action "$ACTION"
@@ -273,6 +297,13 @@ if [ -n "$QUERY" ]; then
     if ACTION_FROM_QUERY=$(query_action "$QUERY"); then
         run_quick_action "$ACTION_FROM_QUERY"
         exit $?
+    fi
+
+    apply_query_mode_directive || true
+    validate_mode || exit 2
+
+    if [ -z "$QUERY" ]; then
+        exit 0
     fi
 
     resolve_agent_script

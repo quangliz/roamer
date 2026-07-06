@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
 TMP_HOME="$(mktemp -d)"
 ROAMER_PID=""
+ROAMER_LOG="$TMP_HOME/roamer.log"
 
 cleanup() {
     if [ -n "$ROAMER_PID" ] && kill -0 "$ROAMER_PID" 2>/dev/null; then
@@ -19,7 +20,7 @@ if [ -z "${DISPLAY:-}" ]; then
     exit 0
 fi
 
-HOME="$TMP_HOME" "$ROOT_DIR/roamer" &
+HOME="$TMP_HOME" "$ROOT_DIR/roamer" >"$ROAMER_LOG" 2>&1 &
 ROAMER_PID="$!"
 
 SOCKET_PATH="$TMP_HOME/.roamer/roamer.sock"
@@ -29,7 +30,12 @@ for _ in $(seq 1 40); do
         break
     fi
     if ! kill -0 "$ROAMER_PID" 2>/dev/null; then
+        if grep -qi "Cannot open X display" "$ROAMER_LOG"; then
+            echo "smoke: DISPLAY is set but cannot be opened; skipping live X11 loop smoke test."
+            exit 0
+        fi
         echo "smoke: roamer exited before creating socket." >&2
+        cat "$ROAMER_LOG" >&2
         exit 1
     fi
     sleep 0.1
@@ -37,6 +43,7 @@ done
 
 if [ ! -S "$SOCKET_PATH" ]; then
     echo "smoke: timed out waiting for $SOCKET_PATH." >&2
+    cat "$ROAMER_LOG" >&2
     exit 1
 fi
 

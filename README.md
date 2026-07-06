@@ -324,7 +324,9 @@ selects `chat`, `assist`, or `act` for that prompt. Use
 for a single turn. The status, context-health, and work-brief quick actions do
 not open the prompt UI or call the model. From the normal prompt, `/status`,
 `/health`, and `/work` run those same local quick actions and mirror the result
-to the speech bubble when the roamer socket is available.
+to the speech bubble when the roamer socket is available. Prefix a normal
+prompt with `/chat ...`, `/assist ...`, `/act ...`, or `/mode chat ...` to
+select the run mode for just that query.
 
 To bypass the query UI:
 
@@ -555,9 +557,9 @@ harness lives in `docs/harness-roadmap.md`.
 - `scripts/check_trace_eval.py` exercises offline trace evaluation and
   retrospective aggregation for common harness failure modes.
 
-If `DISPLAY` is not set, the live X11 smoke test is skipped instead of failing.
-That keeps non-graphical validation useful while still exercising the real event
-loop on a desktop session.
+If `DISPLAY` is not set or cannot be opened, the live X11 smoke test is skipped
+instead of failing. That keeps non-graphical validation useful while still
+exercising the real event loop on a desktop session.
 
 Manual socket control examples:
 

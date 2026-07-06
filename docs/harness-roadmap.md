@@ -127,6 +127,9 @@ Status: first pass implemented.
 - Route prompt slash commands `/status`, `/health`, and `/work` to those same
   local control-plane actions and mirror the output to the native bubble when
   the socket is available.
+- Add prompt mode directives `/chat ...`, `/assist ...`, `/act ...`, and
+  `/mode <mode> ...` so a user can switch between Q&A, support, and action
+  posture without reopening the launcher or changing persistent config.
 
 ### M1: Central Tool Policy and Approvals
 
