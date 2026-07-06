@@ -13,6 +13,7 @@ from trace_eval import (
     evaluate_trace_events,
     evaluate_trace_paths,
     export_feedback_fixtures,
+    format_harness_handoff,
     format_replay_report,
     format_retrospective_report,
     format_trace_report,
@@ -158,6 +159,19 @@ def main():
         assert broken_replay["failed"] == 2
         assert broken_replay["issue_counts"]["malformed_eval_fixture_json"] == 1
         assert broken_replay["issue_counts"]["invalid_eval_fixture"] >= 1
+        handoff = format_harness_handoff(
+            [trace_path, bad_path],
+            aggregate,
+            fixture_path=fixture_path,
+            replay=broken_replay,
+            generated_at="2026-07-06T00:00:00Z",
+        )
+        assert "# Roamer Harness Handoff" in handoff
+        assert "Human Feedback To Preserve" in handoff
+        assert "malformed_trace_json" in handoff
+        assert "Fixture Gate" in handoff
+        assert "malformed_eval_fixture_json" in handoff
+        assert "Suggested Validation" in handoff
 
     print("trace eval checks passed")
 

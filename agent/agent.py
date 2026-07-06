@@ -22,10 +22,15 @@ from harness import (
     truncate_tool_result,
 )
 from context_state import (
+    add_work_item,
     append_history_summary,
+    clear_work_brief,
     clear_working_notes,
     format_context_state_for_prompt,
+    format_work_brief,
     format_working_notes,
+    set_work_focus,
+    update_work_item,
 )
 from trace_eval import (
     append_trace_feedback,
@@ -33,6 +38,7 @@ from trace_eval import (
     evaluate_trace_events,
     evaluate_trace_paths,
     export_feedback_fixtures,
+    format_harness_handoff,
     format_replay_report,
     format_retrospective_report,
     load_eval_fixtures,
@@ -810,6 +816,14 @@ if __name__ == "__main__":
     parser.add_argument("--memory-limit", type=int, default=20, help="Maximum memories to list with --list-memories")
     parser.add_argument("--list-working-notes", action="store_true", help="List short-term working notes and exit")
     parser.add_argument("--clear-working-notes", action="store_true", help="Clear short-term working notes and exit")
+    parser.add_argument("--work-brief", action="store_true", help="List structured short-term work focus, tasks, blockers, decisions, and links")
+    parser.add_argument("--set-work-focus", type=str, help="Set structured short-term work focus and exit")
+    parser.add_argument("--add-work-task", type=str, help="Add a task to the structured short-term work brief and exit")
+    parser.add_argument("--complete-work-task", type=int, help="Mark a work brief task as done by numeric id and exit")
+    parser.add_argument("--add-work-blocker", type=str, help="Add a blocker to the structured short-term work brief and exit")
+    parser.add_argument("--add-work-decision", type=str, help="Record a decision in the structured short-term work brief and exit")
+    parser.add_argument("--add-work-link", nargs=2, metavar=("LABEL", "TARGET"), help="Record a useful link, file path, or reference in the work brief")
+    parser.add_argument("--clear-work-brief", action="store_true", help="Clear the structured short-term work brief and exit")
     parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
     parser.add_argument("--trace-retrospective", nargs="*", help="Evaluate multiple JSONL traces, or omit paths to use recent traces")
     parser.add_argument("--trace-limit", type=int, default=20, help="Maximum recent traces for --trace-retrospective with no paths")
@@ -821,6 +835,9 @@ if __name__ == "__main__":
     parser.add_argument("--fixture-ratings", type=str, default="fail", help="Comma-separated feedback ratings to export")
     parser.add_argument("--replay-eval-fixtures", nargs="?", const="", help="Validate eval fixture JSONL for local replay")
     parser.add_argument("--replay-limit", type=int, default=0, help="Maximum fixtures to inspect with --replay-eval-fixtures")
+    parser.add_argument("--harness-handoff", nargs="*", help="Write a Markdown handoff from traces, feedback, and fixtures")
+    parser.add_argument("--handoff-output", type=str, help="Output Markdown path for --harness-handoff")
+    parser.add_argument("--handoff-fixtures", nargs="?", const="", help="Fixture JSONL path to include in --harness-handoff")
     args = parser.parse_args()
     if args.list_memories:
         runtime = load_memory_runtime()
@@ -843,6 +860,32 @@ if __name__ == "__main__":
     elif args.clear_working_notes:
         count = clear_working_notes()
         print(f"Cleared {count} working note(s).")
+    elif args.work_brief:
+        print(format_work_brief())
+    elif args.set_work_focus is not None:
+        saved = set_work_focus(args.set_work_focus)
+        print(f"Work focus set: {saved}" if saved else "Cleared work focus.")
+    elif args.add_work_task is not None:
+        item_id = add_work_item("task", args.add_work_task, status="open")
+        print(f"Added work task {item_id}." if item_id else "No work task added.")
+    elif args.complete_work_task is not None:
+        if update_work_item(args.complete_work_task, "done"):
+            print(f"Completed work task {args.complete_work_task}.")
+        else:
+            print(f"No work task found with id {args.complete_work_task}.")
+    elif args.add_work_blocker is not None:
+        item_id = add_work_item("blocker", args.add_work_blocker, status="open")
+        print(f"Added work blocker {item_id}." if item_id else "No work blocker added.")
+    elif args.add_work_decision is not None:
+        item_id = add_work_item("decision", args.add_work_decision, status="noted")
+        print(f"Added work decision {item_id}." if item_id else "No work decision added.")
+    elif args.add_work_link is not None:
+        label, target = args.add_work_link
+        item_id = add_work_item("link", f"{label}: {target}", status="noted")
+        print(f"Added work link {item_id}." if item_id else "No work link added.")
+    elif args.clear_work_brief:
+        count = clear_work_brief()
+        print(f"Cleared {count} work brief entr{'y' if count == 1 else 'ies'}.")
     elif args.trace_report:
         events = load_trace(args.trace_report)
         issues = evaluate_trace_events(events)
@@ -905,7 +948,38 @@ if __name__ == "__main__":
         print(format_replay_report(fixture_path, replay))
         if replay["failed"]:
             sys.exit(1)
+    elif args.harness_handoff is not None:
+        config = load_config()
+        harness_settings = HarnessSettings.from_config(config)
+        paths = args.harness_handoff or discover_trace_paths(
+            harness_settings.trace_dir,
+            limit=args.trace_limit,
+        )
+        feedback_path = os.path.expanduser(config.get("trace_feedback_path", "~/.roamer/trace_feedback.jsonl"))
+        aggregate = evaluate_trace_paths(paths, feedback=load_trace_feedback(feedback_path))
+
+        fixture_path = ""
+        replay = None
+        default_fixture_path = os.path.expanduser(config.get("eval_fixtures_path", "~/.roamer/eval_fixtures.jsonl"))
+        if args.handoff_fixtures is not None:
+            fixture_path = os.path.expanduser(args.handoff_fixtures or default_fixture_path)
+        elif os.path.exists(default_fixture_path):
+            fixture_path = default_fixture_path
+        if fixture_path and os.path.exists(fixture_path):
+            replay = replay_eval_fixtures(load_eval_fixtures(fixture_path), limit=args.replay_limit)
+
+        output_path = os.path.expanduser(
+            args.handoff_output
+            or config.get("harness_handoff_path", "~/.roamer/harness_handoff.md")
+        )
+        output_dir = os.path.dirname(output_path)
+        if output_dir:
+            os.makedirs(output_dir, exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(format_harness_handoff(paths, aggregate, fixture_path=fixture_path, replay=replay))
+            f.write("\n")
+        print(f"Wrote harness handoff to {output_path}.")
     elif args.query:
         run_agent(args.query)
     else:
-        parser.error("--query is required unless a memory, working-note, or trace command is used")
+        parser.error("--query is required unless a memory, work-context, or trace command is used")

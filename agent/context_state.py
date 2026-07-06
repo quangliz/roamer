@@ -11,8 +11,10 @@ except ModuleNotFoundError:
 WORKING_NOTES_PATH = os.path.join(CONFIG_DIR, "working_notes.json")
 DEFAULT_MAX_WORKING_NOTES = 20
 DEFAULT_MAX_SUMMARY_ENTRIES = 12
+DEFAULT_MAX_WORK_ITEMS = 40
 MAX_NOTE_CHARS = 1200
 MAX_SUMMARY_SNIPPET_CHARS = 180
+MAX_WORK_ITEM_CHARS = 500
 
 
 def _now():
@@ -25,6 +27,10 @@ def _empty_state():
         "updated_at": _now(),
         "notes": [],
         "conversation_summary": [],
+        "work": {
+            "focus": "",
+            "items": [],
+        },
     }
 
 
@@ -53,6 +59,12 @@ def load_context_state():
             if isinstance(data.get("conversation_summary"), list)
             else [],
         })
+        work = data.get("work")
+        if isinstance(work, dict):
+            state["work"] = {
+                "focus": str(work.get("focus", "") or ""),
+                "items": work.get("items") if isinstance(work.get("items"), list) else [],
+            }
     return state
 
 
@@ -90,6 +102,96 @@ def clear_working_notes():
     return count
 
 
+def set_work_focus(focus):
+    state = load_context_state()
+    state["work"]["focus"] = _trim_text(focus, MAX_WORK_ITEM_CHARS)
+    save_context_state(state)
+    return state["work"]["focus"]
+
+
+def add_work_item(kind, text, status="open", max_items=DEFAULT_MAX_WORK_ITEMS):
+    kind = str(kind or "").strip().lower()
+    if kind not in {"task", "blocker", "decision", "link"}:
+        raise ValueError("kind must be task, blocker, decision, or link")
+    text = _trim_text(text, MAX_WORK_ITEM_CHARS)
+    if not text:
+        return None
+    state = load_context_state()
+    items = state["work"].get("items", [])
+    item_id = 1 + max([int(item.get("id", 0)) for item in items] or [0])
+    normalized_status = str(status or "open").strip().lower() or "open"
+    if kind in {"decision", "link"} and normalized_status == "open":
+        normalized_status = "noted"
+    items.append({
+        "id": item_id,
+        "kind": kind,
+        "text": text,
+        "status": normalized_status,
+        "created_at": _now(),
+        "updated_at": _now(),
+    })
+    state["work"]["items"] = items[-max(1, int(max_items)) :]
+    save_context_state(state)
+    return item_id
+
+
+def update_work_item(item_id, status):
+    state = load_context_state()
+    target_id = int(item_id)
+    normalized_status = str(status or "").strip().lower()
+    if not normalized_status:
+        return False
+    for item in state["work"].get("items", []):
+        if int(item.get("id", 0)) == target_id:
+            item["status"] = normalized_status
+            item["updated_at"] = _now()
+            save_context_state(state)
+            return True
+    return False
+
+
+def clear_work_brief():
+    state = load_context_state()
+    count = len(state["work"].get("items", []))
+    had_focus = bool(state["work"].get("focus"))
+    state["work"] = {"focus": "", "items": []}
+    save_context_state(state)
+    return count + (1 if had_focus else 0)
+
+
+def _work_items_by_kind(state, kind):
+    return [
+        item for item in state.get("work", {}).get("items", [])
+        if item.get("kind") == kind
+    ]
+
+
+def format_work_brief():
+    state = load_context_state()
+    work = state.get("work", {})
+    focus = str(work.get("focus", "") or "").strip()
+    items = work.get("items", [])
+    if not focus and not items:
+        return "No work brief found."
+
+    lines = ["Work brief:"]
+    if focus:
+        lines.append(f"Focus: {focus}")
+    for kind, label in [
+        ("task", "Tasks"),
+        ("blocker", "Blockers"),
+        ("decision", "Decisions"),
+        ("link", "Links"),
+    ]:
+        kind_items = _work_items_by_kind(state, kind)
+        if kind_items:
+            lines.append(f"{label}:")
+            for item in kind_items:
+                status = item.get("status", "open")
+                lines.append(f"- [{item.get('id')}] ({status}) {item.get('text', '')}")
+    return "\n".join(lines)
+
+
 def summarize_history_records(records, max_entries=DEFAULT_MAX_SUMMARY_ENTRIES):
     entries = []
     for record in records:
@@ -121,6 +223,9 @@ def format_context_state_for_prompt():
     lines = []
     summary = state.get("conversation_summary", [])
     notes = state.get("notes", [])
+    work_brief = format_work_brief()
+    if work_brief != "No work brief found.":
+        lines.append(work_brief)
     if summary:
         lines.append("Compacted conversation summary:")
         for item in summary:

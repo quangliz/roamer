@@ -59,6 +59,11 @@ def main():
         assert decision("list_memories", {"limit": 10}, settings).requires_approval
         assert decision("remember_note", {"note": "Remember this."}, settings).requires_approval
         assert decision("forget_memory", {"memory_id": 1}, settings).requires_approval
+        assert not decision("list_work_brief", {}, settings).requires_approval
+        assert decision("set_work_focus", {"focus": "Release prep"}, settings).requires_approval
+        assert decision("add_work_task", {"task": "Run tests"}, settings).requires_approval
+        assert decision("complete_work_task", {"task_id": 1}, settings).requires_approval
+        assert decision("clear_work_brief", {}, settings).requires_approval
 
         assert not decision("web_search", {"query": "agent harness"}, settings).requires_approval
         assert not decision("read_web_page", {"url": "https://example.com"}, settings).requires_approval

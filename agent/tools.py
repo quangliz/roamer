@@ -6,7 +6,16 @@ import requests
 import re
 from langchain_core.tools import tool
 from config import load_config
-from context_state import add_working_note as add_note, clear_working_notes as clear_notes, format_working_notes
+from context_state import (
+    add_work_item,
+    add_working_note as add_note,
+    clear_work_brief as clear_brief,
+    clear_working_notes as clear_notes,
+    format_work_brief,
+    format_working_notes,
+    set_work_focus as save_work_focus,
+    update_work_item,
+)
 from mcp_client import call_mcp_tool_from_config, list_mcp_tools_from_config
 from memory import add_memory, forget_memory as delete_memory, format_memory_list, list_memories as recent_memories
 
@@ -196,6 +205,89 @@ def clear_working_notes() -> str:
         return f"Error clearing working notes: {e}"
 
 @tool
+def list_work_brief() -> str:
+    """List the structured short-term work brief: focus, tasks, blockers, decisions, and links."""
+    try:
+        return format_work_brief()
+    except Exception as e:
+        return f"Error listing work brief: {e}"
+
+@tool
+def set_work_focus(focus: str) -> str:
+    """Set the current short-term work focus for Roamer's active work context."""
+    try:
+        saved = save_work_focus(focus)
+        if not saved:
+            return "Cleared work focus."
+        return f"Work focus set: {saved}"
+    except Exception as e:
+        return f"Error setting work focus: {e}"
+
+@tool
+def add_work_task(task: str) -> str:
+    """Add an open task to Roamer's short-term work brief."""
+    try:
+        item_id = add_work_item("task", task, status="open")
+        if item_id is None:
+            return "Error: cannot add an empty task."
+        return f"Added work task {item_id}."
+    except Exception as e:
+        return f"Error adding work task: {e}"
+
+@tool
+def complete_work_task(task_id: int) -> str:
+    """Mark a work brief task as done by numeric id."""
+    try:
+        if update_work_item(int(task_id), "done"):
+            return f"Completed work task {task_id}."
+        return f"No work task found with id {task_id}."
+    except Exception as e:
+        return f"Error completing work task: {e}"
+
+@tool
+def add_work_blocker(blocker: str) -> str:
+    """Add a blocker to Roamer's short-term work brief."""
+    try:
+        item_id = add_work_item("blocker", blocker, status="open")
+        if item_id is None:
+            return "Error: cannot add an empty blocker."
+        return f"Added work blocker {item_id}."
+    except Exception as e:
+        return f"Error adding work blocker: {e}"
+
+@tool
+def add_work_decision(decision: str) -> str:
+    """Record a decision in Roamer's short-term work brief."""
+    try:
+        item_id = add_work_item("decision", decision, status="noted")
+        if item_id is None:
+            return "Error: cannot add an empty decision."
+        return f"Added work decision {item_id}."
+    except Exception as e:
+        return f"Error adding work decision: {e}"
+
+@tool
+def add_work_link(label: str, target: str) -> str:
+    """Record a useful link, file path, or reference in Roamer's short-term work brief."""
+    try:
+        text = f"{label}: {target}".strip(": ")
+        item_id = add_work_item("link", text, status="noted")
+        if item_id is None:
+            return "Error: cannot add an empty link."
+        return f"Added work link {item_id}."
+    except Exception as e:
+        return f"Error adding work link: {e}"
+
+@tool
+def clear_work_brief() -> str:
+    """Clear the structured short-term work brief."""
+    try:
+        count = clear_brief()
+        return f"Cleared {count} work brief entr{'y' if count == 1 else 'ies'}."
+    except Exception as e:
+        return f"Error clearing work brief: {e}"
+
+@tool
 def list_mcp_tools(server_name: str = "") -> str:
     """List tools exposed by configured MCP stdio servers."""
     try:
@@ -375,6 +467,14 @@ ALL_TOOLS = [
     list_working_notes,
     add_working_note,
     clear_working_notes,
+    list_work_brief,
+    set_work_focus,
+    add_work_task,
+    complete_work_task,
+    add_work_blocker,
+    add_work_decision,
+    add_work_link,
+    clear_work_brief,
     list_mcp_tools,
     call_mcp_tool,
     capture_and_analyze_screen,

@@ -178,6 +178,7 @@ or store it in `~/.roamer/config.json`:
   "trace_enabled": true,
   "trace_feedback_path": "~/.roamer/trace_feedback.jsonl",
   "eval_fixtures_path": "~/.roamer/eval_fixtures.jsonl",
+  "harness_handoff_path": "~/.roamer/harness_handoff.md",
   "harness_context_enabled": true,
   "tool_approval_mode": "on_request",
   "tool_approval_timeout_seconds": 120,
@@ -209,6 +210,8 @@ Harness settings add observability and context control:
 - `trace_enabled` writes JSONL traces to `~/.roamer/traces/`.
 - `trace_feedback_path` stores local human feedback labels for traces.
 - `eval_fixtures_path` stores JSONL eval fixtures exported from labeled traces.
+- `harness_handoff_path` stores a Markdown handoff generated from recent
+  trace, feedback, and fixture evidence.
 - `harness_context_enabled` adds a workspace summary and nearby
   `AGENTS.override.md`/`AGENTS.md` guidance to the model prompt.
 - `project_doc_max_bytes` caps how much project guidance is loaded.
@@ -298,6 +301,14 @@ python3 agent/agent.py --list-memories
 python3 agent/agent.py --forget-memory 12
 python3 agent/agent.py --list-working-notes
 python3 agent/agent.py --clear-working-notes
+python3 agent/agent.py --work-brief
+python3 agent/agent.py --set-work-focus "Prepare the Roamer harness milestone"
+python3 agent/agent.py --add-work-task "Run make test after the next harness change"
+python3 agent/agent.py --complete-work-task 1
+python3 agent/agent.py --add-work-blocker "Need a real failing trace before model-scored evals"
+python3 agent/agent.py --add-work-decision "Keep eval replay deterministic until fixtures are stable"
+python3 agent/agent.py --add-work-link roadmap docs/harness-roadmap.md
+python3 agent/agent.py --clear-work-brief
 python3 agent/agent.py --trace-report ~/.roamer/traces/20260706-120000-1234.jsonl
 python3 agent/agent.py --trace-feedback ~/.roamer/traces/20260706-120000-1234.jsonl --feedback-rating fail --feedback-note "Wrong tool path"
 python3 agent/agent.py --trace-retrospective
@@ -305,6 +316,8 @@ python3 agent/agent.py --trace-retrospective ~/.roamer/traces/*.jsonl
 python3 agent/agent.py --export-eval-fixtures ~/.roamer/traces/*.jsonl
 python3 agent/agent.py --replay-eval-fixtures
 python3 agent/agent.py --replay-eval-fixtures ~/.roamer/eval_fixtures.jsonl --replay-limit 10
+python3 agent/agent.py --harness-handoff
+python3 agent/agent.py --harness-handoff ~/.roamer/traces/*.jsonl --handoff-output /tmp/roamer_handoff.md
 ```
 
 The agent also has memory tools for user-approved memory actions:
@@ -317,6 +330,13 @@ personal memory. The agent can use `list_working_notes`, `add_working_note`, and
 `clear_working_notes` to keep lightweight task state across turns. Older chat
 turns are compacted into `working_notes.json` before they are trimmed from
 `history.json`.
+
+The structured work brief is a scan-friendly layer over the same short-term
+context store. It tracks the current focus plus tasks, blockers, decisions, and
+links, and is included in the prompt before compacted history. The agent can use
+`list_work_brief`, `set_work_focus`, `add_work_task`, `complete_work_task`,
+`add_work_blocker`, `add_work_decision`, `add_work_link`, and
+`clear_work_brief` when a conversation turns into an ongoing work stream.
 
 Trace reports are offline harness evals. They inspect a JSONL trace for loop
 budget exhaustion, missing final responses, unsafe tool-policy decisions,
@@ -337,6 +357,10 @@ The replay command is currently a local dry-run gate: it validates that exported
 fixtures have the fields needed for replay and reports malformed JSONL, missing
 queries, missing source traces, and unusable ratings without calling the model or
 executing tools.
+The handoff command writes a reviewed-change artifact with the trace evidence,
+fixture readiness, human feedback notes, ranked harness changes, and suggested
+validation commands. It is meant to keep the loop concrete without letting the
+agent silently rewrite its own harness.
 
 MCP stdio servers can expose external work tools such as docs, issue trackers,
 or browser automation. The agent first uses `list_mcp_tools`, then calls a
@@ -441,6 +465,9 @@ harness lives in `docs/harness-roadmap.md`.
 - Working notes and compacted history live in `working_notes.json`, giving the
   loop a small short-term scratchpad that survives prompt trimming without
   becoming long-term memory.
+- The structured work brief also lives in `working_notes.json`, giving the
+  loop a compact current-focus/task/blocker/decision/link view before older
+  chat summaries are selected into the prompt.
 - `scripts/check_harness_policy.py` exercises the policy layer as part of
   `make test`.
 - `scripts/check_mcp_client.py` exercises the stdio MCP adapter against a fake

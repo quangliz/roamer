@@ -207,15 +207,41 @@ Status: first trace-eval pass implemented.
   `python3 agent/agent.py --export-eval-fixtures [trace.jsonl ...]`.
 - Dry-run replay exported fixtures through
   `python3 agent/agent.py --replay-eval-fixtures [eval_fixtures.jsonl]`.
+- Generate reviewed-change handoffs through
+  `python3 agent/agent.py --harness-handoff [trace.jsonl ...]`.
 - Add fixture-style regression checks in `scripts/check_trace_eval.py` for loop
   exhaustion, missing final response, unsafe policy decisions, rejected tool
   execution, malformed trace JSON, raw Markdown table separators, and invalid
   eval fixtures.
 - Retrospectives aggregate recurring issues into proposed config, skill, or
   project-guidance follow-ups.
+- Handoffs combine trace evidence, human feedback, fixture readiness, ranked
+  harness changes, and validation commands into `harness_handoff.md`.
 - Follow-up: extend replay from structural dry-run into model/tool replay and
   model-scored evals once enough real traces exist to justify a less
   deterministic evaluator.
+
+### M6: Structured Work State
+
+Status: first work-brief pass implemented.
+
+- Treat Q&A and work support as an ongoing work stream, not only isolated
+  prompt/response turns.
+- Add a structured work brief inside `working_notes.json` with focus, tasks,
+  blockers, decisions, and links.
+- Include the work brief in prompt context before compacted conversation
+  summaries so current intent stays visible even after history trimming.
+- Expose offline CLI controls:
+  `--work-brief`, `--set-work-focus`, `--add-work-task`,
+  `--complete-work-task`, `--add-work-blocker`, `--add-work-decision`,
+  `--add-work-link`, and `--clear-work-brief`.
+- Expose matching agent tools: `list_work_brief`, `set_work_focus`,
+  `add_work_task`, `complete_work_task`, `add_work_blocker`,
+  `add_work_decision`, `add_work_link`, and `clear_work_brief`.
+- Keep work-brief mutations policy-gated as side effects while reads remain
+  ordinary local reads.
+- Follow-up: add model-assisted brief refresh after turns, once trace fixtures
+  can evaluate whether summaries preserve the user's real intent.
 
 ## Design Principles
 

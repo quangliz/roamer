@@ -40,6 +40,64 @@ ISSUE_RECOMMENDATIONS = {
     "invalid_eval_fixture": "Regenerate this fixture from a labeled trace or fill the required fields by hand.",
 }
 
+ISSUE_HANDOFF_TARGETS = {
+    "tool_budget_exhausted": {
+        "owner": "agent/agent.py and user config",
+        "change": "Inspect tool loop prompts, max_tool_rounds, and whether a narrower skill or tool policy should stop repeated calls.",
+        "validation": "Run the original trace fixture plus `python3 agent/agent.py --trace-retrospective`.",
+    },
+    "missing_final_response": {
+        "owner": "agent/agent.py finalization and socket feedback",
+        "change": "Ensure every exception, budget, and retry path sends a final user-facing answer before STATE done.",
+        "validation": "Run trace reports for failing traces and `make test`.",
+    },
+    "unsafe_tool_without_approval": {
+        "owner": "agent/harness.py tool policy",
+        "change": "Tighten local or external tool risk metadata so side effects and sensitive reads require approval.",
+        "validation": "Run `python3 scripts/check_harness_policy.py` and inspect a trace containing the tool.",
+    },
+    "rejected_tool_executed": {
+        "owner": "agent/agent.py approval gate",
+        "change": "Keep rejected tool calls out of execution and return a clear denial result to the model.",
+        "validation": "Run `python3 scripts/check_trace_eval.py` and a trace report for the rejected-tool run.",
+    },
+    "raw_markdown_table_in_bubble": {
+        "owner": "agent/agent.py markdown display formatting",
+        "change": "Improve markdown_to_display_text or preserve final-only bubble updates for structured Markdown.",
+        "validation": "Run `python3 scripts/check_trace_eval.py` and manually inspect a table response in the bubble.",
+    },
+    "malformed_trace_json": {
+        "owner": "agent/harness.py RunTracer",
+        "change": "Inspect trace write atomicity and whether crashes or partial writes can corrupt JSONL lines.",
+        "validation": "Run trace report on the source trace and `git diff --check` after the fix.",
+    },
+    "missing_run_end": {
+        "owner": "agent/agent.py run lifecycle",
+        "change": "Route early exits, signal handling, and error returns through a traced run_end path.",
+        "validation": "Run the original prompt and confirm trace_report no longer flags missing_run_end.",
+    },
+    "empty_trace": {
+        "owner": "agent/harness.py tracing setup",
+        "change": "Confirm trace_enabled, trace_dir permissions, and RunTracer initialization before run_start.",
+        "validation": "Run one query and verify a non-empty JSONL trace is written.",
+    },
+    "malformed_eval_fixture_json": {
+        "owner": "agent/trace_eval.py fixture export or hand-edited fixture files",
+        "change": "Regenerate fixtures from trace feedback or repair malformed JSONL lines before replay.",
+        "validation": "Run `python3 agent/agent.py --replay-eval-fixtures`.",
+    },
+    "invalid_eval_fixture": {
+        "owner": "agent/trace_eval.py fixture schema",
+        "change": "Require replayable fixtures to keep id, query, source_trace, expected_rating, and list-shaped trajectory fields.",
+        "validation": "Run `python3 agent/agent.py --replay-eval-fixtures`.",
+    },
+    "human_feedback_fail": {
+        "owner": "agent prompts, tools, memory, or user-facing workflow",
+        "change": "Inspect fail-labeled traces even when structural checks pass; convert repeated feedback into a fixture or policy check.",
+        "validation": "Export fixtures with `--export-eval-fixtures` and rerun the handoff after the change.",
+    },
+}
+
 VALID_FEEDBACK_RATINGS = {
     "pass": "pass",
     "passed": "pass",
@@ -409,6 +467,131 @@ def format_replay_report(fixture_path: str, replay: dict[str, Any]) -> str:
     if not issue_counts:
         lines.append("\nReplay sample: all fixtures are structurally ready.")
 
+    return "\n".join(lines)
+
+
+def _format_counts(counts: dict[str, int]) -> str:
+    if not counts:
+        return "none"
+    return ", ".join(f"{key}: {value}" for key, value in sorted(counts.items()))
+
+
+def _rank_handoff_codes(aggregate: dict[str, Any], replay: dict[str, Any] | None = None) -> list[tuple[str, int]]:
+    counts: Counter[str] = Counter(aggregate.get("issue_counts", {}))
+    if replay:
+        counts.update(replay.get("issue_counts", {}))
+    fail_feedback = int(aggregate.get("feedback_counts", {}).get("fail", 0))
+    if fail_feedback:
+        counts["human_feedback_fail"] += fail_feedback
+    return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+
+
+def format_harness_handoff(
+    paths: list[str],
+    aggregate: dict[str, Any],
+    fixture_path: str = "",
+    replay: dict[str, Any] | None = None,
+    generated_at: str | None = None,
+) -> str:
+    generated = generated_at or _utc_now()
+    lines = [
+        "# Roamer Harness Handoff",
+        "",
+        f"Generated: {generated}",
+        "",
+        "## Purpose",
+        "",
+        "Turn recent Roamer traces, human feedback, and eval fixtures into a reviewed harness change set.",
+        "This handoff is deterministic: it does not call the model, execute tools, or modify the harness by itself.",
+        "",
+        "## Evidence",
+        "",
+        f"- Traces analyzed: {aggregate.get('trace_count', 0)}",
+        f"- Trace pass/fail: {aggregate.get('passed', 0)} passed, {aggregate.get('failed', 0)} failed",
+        f"- Trace issues: {_format_counts(aggregate.get('issue_counts', {}))}",
+        f"- Human feedback: {_format_counts(aggregate.get('feedback_counts', {}))}",
+    ]
+
+    totals = aggregate.get("totals", {})
+    if totals:
+        lines.append(
+            "- Trajectory totals: "
+            f"events={totals.get('events', 0)}, "
+            f"model_calls={totals.get('model_calls', 0)}, "
+            f"tool_rounds={totals.get('tool_rounds', 0)}, "
+            f"tool_calls={totals.get('tool_calls', 0)}, "
+            f"approvals={totals.get('approvals', 0)}"
+        )
+
+    if fixture_path or replay:
+        lines.extend(["", "## Fixture Gate", ""])
+        if fixture_path:
+            lines.append(f"- Fixture path: {fixture_path}")
+        if replay:
+            lines.extend(
+                [
+                    f"- Mode: {replay.get('mode', 'dry_run')}",
+                    f"- Fixtures analyzed: {replay.get('fixture_count', 0)}",
+                    f"- Fixture readiness: {replay.get('ready', 0)} ready, {replay.get('failed', 0)} failed",
+                    f"- Expected ratings: {_format_counts(replay.get('rating_counts', {}))}",
+                    f"- Fixture issues: {_format_counts(replay.get('issue_counts', {}))}",
+                ]
+            )
+
+    sample_paths = paths[:5]
+    if sample_paths:
+        lines.extend(["", "## Trace Sample", ""])
+        for path in sample_paths:
+            lines.append(f"- {path}")
+
+    failing_feedback = [
+        result for result in aggregate.get("traces", [])
+        if getattr(result.get("feedback"), "rating", "") == "fail"
+    ]
+    if failing_feedback:
+        lines.extend(["", "## Human Feedback To Preserve", ""])
+        for result in failing_feedback[:5]:
+            feedback = result["feedback"]
+            note = feedback.note or "(no note)"
+            lines.append(f"- {result['path']}: {note}")
+
+    ranked_codes = _rank_handoff_codes(aggregate, replay)
+    lines.extend(["", "## Ranked Harness Changes", ""])
+    if not ranked_codes:
+        lines.append("- No failing evidence yet. Keep collecting traces, feedback labels, and replayable fixtures.")
+    for rank, (code, count) in enumerate(ranked_codes, start=1):
+        target = ISSUE_HANDOFF_TARGETS.get(
+            code,
+            {
+                "owner": "unknown",
+                "change": "Inspect representative traces and decide whether this belongs in config, a skill, project guidance, or the core loop.",
+                "validation": "Add or replay a fixture that captures the observed behavior.",
+            },
+        )
+        lines.extend(
+            [
+                f"{rank}. {code} ({count})",
+                f"   Owner: {target['owner']}",
+                f"   Change: {target['change']}",
+                f"   Validation: {target['validation']}",
+            ]
+        )
+
+    lines.extend(
+        [
+            "",
+            "## Suggested Validation",
+            "",
+            "- `python3 scripts/check_trace_eval.py`",
+            "- `python3 agent/agent.py --trace-retrospective`",
+            "- `python3 agent/agent.py --replay-eval-fixtures`",
+            "- `make test`",
+            "",
+            "## Automation Boundary",
+            "",
+            "Use this as a reviewed handoff. Do not automatically apply changes until the evidence, expected behavior, and validation path are clear.",
+        ]
+    )
     return "\n".join(lines)
 
 
