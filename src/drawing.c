@@ -11,8 +11,8 @@
 /* ── pixel scale ───────────────────────────────────────────────────── */
 
 #define PX  3   /* each sprite pixel = 3×3 screen pixels */
-#define SPR_W 16
-#define SPR_H 16
+#define SPR_W 24
+#define SPR_H 20
 
 /* ── color palette ─────────────────────────────────────────────────── */
 
@@ -20,219 +20,38 @@ typedef struct { double r, g, b, a; } RGBA;
 
 enum {
     C_ = 0,   /* transparent */
-    C1,       /* body main (teal) */
-    C2,       /* body dark (shadow) */
-    C3,       /* body light (highlight) */
-    C4,       /* belly / inner */
-    C5,       /* eye white */
-    C6,       /* eye pupil (dark) */
-    C7,       /* blush / cheek */
-    C8,       /* feet */
-    C9,       /* outline */
-    CA,       /* ear inner */
-    CB,       /* mouth */
-    CC,       /* sleep Z */
+    C1,       /* body (orange-red) */
+    C2,       /* eyes / outlines (dark black) */
+    C3,       /* grey laptop base */
+    C4,       /* dark grey screen frame */
+    C5,       /* blue-black screen background */
+    C6,       /* blue code / brackets */
+    C7,       /* green code */
+    C8,       /* gold sparkles / question mark */
+    C9,       /* cheek blush pink */
+    CA,       /* white logo */
+    CB,       /* unused */
+    CC,       /* sleep Z / thought dots */
     PALETTE_SIZE
 };
 
 static const RGBA palette[PALETTE_SIZE] = {
     [C_] = { 0.0,  0.0,  0.0,  0.0 },  /* transparent */
-    [C1] = { 0.30, 0.78, 0.68, 1.0 },  /* body teal */
-    [C2] = { 0.20, 0.55, 0.48, 1.0 },  /* body dark */
-    [C3] = { 0.50, 0.90, 0.80, 1.0 },  /* body highlight */
-    [C4] = { 0.82, 0.94, 0.90, 1.0 },  /* belly cream */
-    [C5] = { 1.00, 1.00, 1.00, 1.0 },  /* eye white */
-    [C6] = { 0.12, 0.12, 0.18, 1.0 },  /* pupil / outline dark */
-    [C7] = { 0.95, 0.55, 0.55, 0.6 },  /* blush */
-    [C8] = { 0.22, 0.58, 0.50, 1.0 },  /* feet */
-    [C9] = { 0.15, 0.38, 0.33, 1.0 },  /* outline */
-    [CA] = { 0.18, 0.50, 0.43, 1.0 },  /* ear inner */
-    [CB] = { 0.12, 0.12, 0.18, 1.0 },  /* mouth */
-    [CC] = { 0.40, 0.45, 0.65, 0.8 },  /* sleep Z */
+    [C1] = { 0.87, 0.53, 0.43, 1.0 },  /* body #DE886D */
+    [C2] = { 0.10, 0.10, 0.10, 1.0 },  /* eyes/outline #1A1A1A */
+    [C3] = { 0.27, 0.27, 0.27, 1.0 },  /* laptop grey #444 */
+    [C4] = { 0.20, 0.20, 0.20, 1.0 },  /* screen frame #333 */
+    [C5] = { 0.10, 0.10, 0.18, 1.0 },  /* screen bg #1a1a2e */
+    [C6] = { 0.00, 0.51, 0.99, 1.0 },  /* blue brackets #0082FC */
+    [C7] = { 0.27, 1.00, 0.27, 1.0 },  /* green code #44FF44 */
+    [C8] = { 1.00, 0.84, 0.00, 1.0 },  /* gold #FFD700 */
+    [C9] = { 0.94, 0.38, 0.57, 1.0 },  /* blush #F06292 */
+    [CA] = { 1.00, 1.00, 1.00, 1.0 },  /* white logo */
+    [CC] = { 0.40, 0.45, 0.65, 0.8 },  /* sleep Z / thought dots */
 };
 
 /* ── sprite frames ─────────────────────────────────────────────────── */
-/* 16×16 pixel art, row-major. Each frame is a full sprite.            */
-
-/* Walk frame 1 — left foot forward */
-static const unsigned char spr_walk1[SPR_H][SPR_W] = {
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,CA,CA,C9,C9,CA,CA,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_ },
-    { C_,C_,C9,C1,C5,C5,C1,C1,C1,C5,C5,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C5,C6,C1,C1,C1,C5,C6,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C7,C1,C1,C1,CB,C1,C1,C1,C7,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C1,C1,CB,C_,CB,C1,C1,C1,C1,C9,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C4,C4,C4,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C2,C9,C_,C9,C2,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C8,C8,C9,C_,C_,C_,C_,C9,C8,C_,C_,C_,C_ },
-    { C_,C_,C_,C8,C8,C_,C_,C_,C_,C_,C_,C8,C_,C_,C_,C_ },
-};
-
-/* Walk frame 2 — right foot forward */
-static const unsigned char spr_walk2[SPR_H][SPR_W] = {
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,CA,CA,C9,C9,CA,CA,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_ },
-    { C_,C_,C9,C1,C5,C5,C1,C1,C1,C5,C5,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C5,C6,C1,C1,C1,C5,C6,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C7,C1,C1,C1,CB,C1,C1,C1,C7,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C1,C1,CB,C_,CB,C1,C1,C1,C1,C9,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C4,C4,C4,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C2,C9,C_,C9,C2,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C8,C_,C_,C8,C9,C_,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C8,C_,C_,C_,C_,C8,C8,C_,C_,C_,C_,C_ },
-};
-
-/* Idle / standing */
-static const unsigned char spr_idle[SPR_H][SPR_W] = {
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,CA,CA,C9,C9,CA,CA,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_ },
-    { C_,C_,C9,C1,C5,C5,C1,C1,C1,C5,C5,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C5,C6,C1,C1,C1,C5,C6,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C7,C1,C1,C1,C1,C1,C1,C1,C7,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C1,C1,CB,C_,CB,C1,C1,C1,C1,C9,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C4,C4,C4,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C2,C9,C_,C9,C2,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C8,C8,C_,C8,C8,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C8,C8,C_,C8,C8,C_,C_,C_,C_,C_,C_ },
-};
-
-/* Blink frame — same as idle but eyes closed */
-static const unsigned char spr_blink[SPR_H][SPR_W] = {
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,CA,CA,C9,C9,CA,CA,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_ },
-    { C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C6,C6,C1,C1,C1,C6,C6,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C7,C1,C1,C1,C1,C1,C1,C1,C7,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C1,C1,CB,C_,CB,C1,C1,C1,C1,C9,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C4,C4,C4,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C2,C9,C_,C9,C2,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C8,C8,C_,C8,C8,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C8,C8,C_,C8,C8,C_,C_,C_,C_,C_,C_ },
-};
-
-/* Jump frame — arms up, feet tucked */
-static const unsigned char spr_jump[SPR_H][SPR_W] = {
-    { C_,C_,C_,C9,C9,C_,C_,C_,C_,C_,C_,C9,C9,C_,C_,C_ },
-    { C_,C_,C_,C9,CA,C9,C9,C_,C_,C9,C9,CA,C9,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C9,C_,C_,C_,C_,C9,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_ },
-    { C_,C_,C9,C1,C5,C5,C1,C1,C1,C5,C5,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C5,C6,C1,C1,C1,C5,C6,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C7,C1,C1,C1,C1,C1,C1,C1,C7,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C1,CB,C_,C_,C_,CB,C1,C1,C1,C9,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C4,C4,C4,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C9,C8,C8,C8,C9,C_,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C_,C8,C_,C8,C_,C_,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_ },
-};
-
-/* Sleeping frame — curled up */
-static const unsigned char spr_sleep[SPR_H][SPR_W] = {
-    { C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C9,C_,C_,C_,C_,C9,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,CA,CA,C9,C_,C_,C9,CA,CA,C9,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C9,C_,C_,C_,C_,C9,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_ },
-    { C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_ },
-    { C_,C9,C1,C1,C6,C6,C1,C1,C1,C6,C6,C1,C1,C1,C9,C_ },
-    { C_,C9,C7,C1,C1,C1,C1,C1,C1,C1,C1,C1,C7,C1,C9,C_ },
-    { C_,C9,C1,C1,C1,C4,C4,CB,C4,C4,C1,C1,C1,C1,C9,C_ },
-    { C_,C_,C9,C1,C1,C4,C4,C4,C4,C4,C1,C1,C9,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C9,C8,C8,C8,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C_,C8,C_,C8,C_,C_,C_,C_,C_,C_,C_ },
-};
-
-/* Sitting frame */
-static const unsigned char spr_sit[SPR_H][SPR_W] = {
-    { C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,CA,CA,C9,C9,CA,CA,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_ },
-    { C_,C_,C9,C1,C5,C5,C1,C1,C1,C5,C5,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C5,C6,C1,C1,C1,C5,C6,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C7,C1,C1,C1,C1,C1,C1,C1,C7,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C1,C1,CB,C_,CB,C1,C1,C1,C1,C9,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C4,C4,C4,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C9,C1,C1,C1,C1,C1,C9,C9,C_,C_,C_,C_ },
-    { C_,C_,C8,C8,C_,C9,C9,C9,C9,C9,C_,C8,C8,C_,C_,C_ },
-    { C_,C_,C8,C8,C_,C_,C_,C_,C_,C_,C_,C8,C8,C_,C_,C_ },
-};
-
-/* Thinking frame — eyes looking up */
-static const unsigned char spr_thinking[SPR_H][SPR_W] = {
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,CA,CA,C9,C9,CA,CA,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_ },
-    { C_,C_,C9,C1,C6,C5,C1,C1,C1,C6,C5,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C5,C5,C1,C1,C1,C5,C5,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C7,C1,C1,C1,C1,C1,C1,C1,C7,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C1,C1,CB,C_,CB,C1,C1,C1,C1,C9,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C4,C4,C4,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C2,C9,C_,C9,C2,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C8,C8,C_,C8,C8,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C8,C8,C_,C8,C8,C_,C_,C_,C_,C_,C_ },
-};
-
-/* Done frame — happy expressions ^_^ */
-static const unsigned char spr_done[SPR_H][SPR_W] = {
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,CA,CA,C9,C9,CA,CA,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C9,C9,C_,C_,C9,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C1,C1,C1,C1,C1,C1,C9,C_,C_,C_ },
-    { C_,C_,C9,C1,C1,C6,C1,C1,C1,C1,C6,C1,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C6,C1,C6,C1,C1,C6,C1,C6,C1,C9,C_,C_ },
-    { C_,C_,C9,C7,C1,C1,C1,C1,C1,C1,C1,C7,C1,C9,C_,C_ },
-    { C_,C_,C9,C1,C1,C1,CB,CB,CB,C1,C1,C1,C1,C9,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C4,C4,C4,C4,C4,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C9,C1,C1,C4,C4,C4,C1,C1,C9,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C1,C1,C1,C1,C1,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C2,C9,C_,C9,C2,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C9,C8,C8,C_,C8,C8,C9,C_,C_,C_,C_,C_ },
-    { C_,C_,C_,C_,C_,C8,C8,C_,C8,C8,C_,C_,C_,C_,C_,C_ },
-};
+#include "mascot_frames.h"
 
 /* ── sprite renderer ───────────────────────────────────────────────── */
 
@@ -313,31 +132,7 @@ static void draw_thought_dots(cairo_t *cr, const Roamer *r, double base_x, doubl
     cairo_fill(cr);
 }
 
-static void draw_loading_loop(cairo_t *cr, double cx, double cy, int tick) {
-    int step = (tick / 2) % 8;
-    double offsets[8][2] = {
-        {0, -8}, {6, -6}, {8, 0}, {6, 6},
-        {0, 8}, {-6, 6}, {-8, 0}, {-6, -6}
-    };
-    for (int i = 0; i < 8; i++) {
-        double px = cx + offsets[i][0] * PX / 3.0;
-        double py = cy + offsets[i][1] * PX / 3.0;
-        if (i == step) {
-            const RGBA *c = &palette[C3];
-            cairo_set_source_rgba(cr, c->r, c->g, c->b, c->a);
-            cairo_rectangle(cr, px - 1.5, py - 1.5, 3, 3);
-        } else if ((i + 1) % 8 == step || (i + 7) % 8 == step) {
-            const RGBA *c = &palette[C1];
-            cairo_set_source_rgba(cr, c->r, c->g, c->b, c->a);
-            cairo_rectangle(cr, px - 1, py - 1, 2, 2);
-        } else {
-            const RGBA *c = &palette[C2];
-            cairo_set_source_rgba(cr, c->r, c->g, c->b, c->a);
-            cairo_rectangle(cr, px - 0.5, py - 0.5, 1, 1);
-        }
-        cairo_fill(cr);
-    }
-}
+/* draw_loading_loop removed */
 
 static void draw_sparkles(cairo_t *cr, const Roamer *r, double base_x, double base_y) {
     int t = r->tick;
@@ -354,6 +149,29 @@ static void draw_sparkles(cairo_t *cr, const Roamer *r, double base_x, double ba
     double y2 = base_y - 12 - ((t + 10) % 20) * 0.8;
     cairo_rectangle(cr, x2, y2, 2, 2);
     cairo_fill(cr);
+}
+
+
+static void draw_data_particles(cairo_t *cr, const Roamer *r, double base_x, double base_y) {
+    int t = r->tick;
+    const RGBA *c = &palette[C6]; /* blue data colour */
+
+    /* 5 particles at staggered phases floating upward and fading */
+    struct { int phase; double dx; } bits[] = {
+        {  0, -2 }, { 7,  6 }, { 13, 14 }, { 19, 20 }, { 25, 10 },
+    };
+    int n = sizeof(bits) / sizeof(bits[0]);
+    for (int i = 0; i < n; i++) {
+        int age = (t + bits[i].phase) % 30;
+        double frac = age / 30.0;
+        double alpha = (frac < 0.15) ? frac / 0.15 : 1.0 - frac;
+        if (alpha <= 0.0) continue;
+        double px = base_x + bits[i].dx + sin((t + bits[i].phase) * 0.2) * 3;
+        double py = base_y - frac * 30.0;
+        cairo_set_source_rgba(cr, c->r, c->g, c->b, alpha * 0.85);
+        cairo_rectangle(cr, px, py, 2, 2);
+        cairo_fill(cr);
+    }
 }
 
 /* ── shadow ────────────────────────────────────────────────────────── */
@@ -503,17 +321,24 @@ void roamer_draw(cairo_t *cr, const Roamer *r, int screen_width) {
 
     switch (r->state) {
     case ST_WALKING:
-    case ST_LOOPING:
-        /* alternate walk frames every 8 ticks */
-        sprite = (r->tick / 8) % 2 == 0 ? spr_walk1 : spr_walk2;
-        if (r->state == ST_LOOPING) {
-            draw_loading_loop(cr, base_x + (SPR_W * PX) / 2.0, base_y - 6, r->tick);
+        if (r->music_playing) {
+            sprite = (r->tick / 8) % 2 == 0 ? spr_music1 : spr_music2;
+        } else {
+            sprite = (r->tick / 8) % 2 == 0 ? spr_walk1 : spr_walk2;
         }
+        break;
+
+    case ST_LOOPING:
+        sprite = (r->tick / 6) % 3 == 0 ? spr_loading1 : ((r->tick / 6) % 3 == 1 ? spr_loading2 : spr_loading3);
         break;
 
     case ST_IDLE:
     case ST_LOOKING:
-        sprite = r->is_blinking ? spr_blink : spr_idle;
+        if (r->music_playing) {
+            sprite = (r->tick / 8) % 2 == 0 ? spr_music1 : spr_music2;
+        } else {
+            sprite = r->is_blinking ? spr_blink : spr_idle;
+        }
         break;
 
     case ST_JUMPING:
@@ -521,12 +346,20 @@ void roamer_draw(cairo_t *cr, const Roamer *r, int screen_width) {
         break;
 
     case ST_SLEEPING:
-        sprite = spr_sleep;
-        draw_sleep_zs(cr, r, base_x, base_y);
+        if (r->music_playing) {
+            sprite = (r->tick / 8) % 2 == 0 ? spr_music1 : spr_music2;
+        } else {
+            sprite = spr_sleep;
+            draw_sleep_zs(cr, r, base_x, base_y);
+        }
         break;
 
     case ST_SITTING:
-        sprite = r->is_blinking ? spr_blink : spr_sit;
+        if (r->music_playing) {
+            sprite = (r->tick / 8) % 2 == 0 ? spr_music1 : spr_music2;
+        } else {
+            sprite = r->is_blinking ? spr_blink : spr_sit;
+        }
         break;
 
     case ST_THINKING:
@@ -541,7 +374,21 @@ void roamer_draw(cairo_t *cr, const Roamer *r, int screen_width) {
 
     case ST_HOVER:
     case ST_SPEAKING:
-        sprite = r->is_blinking ? spr_blink : spr_idle;
+        if (r->music_playing) {
+            sprite = (r->tick / 8) % 2 == 0 ? spr_music1 : spr_music2;
+        } else {
+            sprite = r->is_blinking ? spr_blink : spr_idle;
+        }
+        break;
+
+    case ST_STREAMING:
+        switch ((r->tick / 3) % 4) {
+        case 0: sprite = spr_typing1; break;
+        case 1: sprite = spr_typing2; break;
+        case 2: sprite = spr_typing3; break;
+        default: sprite = spr_typing4; break;
+        }
+        draw_data_particles(cr, r, base_x, base_y);
         break;
 
     default:
@@ -550,6 +397,8 @@ void roamer_draw(cairo_t *cr, const Roamer *r, int screen_width) {
     }
 
     draw_sprite(cr, sprite, base_x, base_y, flip);
+
+
 
     SpeechLayout speech;
     roamer_get_speech_layout(cr, r, screen_width, &speech);

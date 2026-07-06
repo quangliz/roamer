@@ -8,6 +8,7 @@ import re
 import subprocess
 import time
 import unicodedata
+import atexit
 from typing import Annotated, TypedDict
 
 from config import load_config, get_api_key, SOCKET_PATH
@@ -72,6 +73,21 @@ from status_report import (
 )
 import socket
 
+_roamer_socket: socket.socket | None = None
+
+
+def _close_roamer_socket():
+    global _roamer_socket
+    if _roamer_socket is not None:
+        try:
+            _roamer_socket.close()
+        except OSError:
+            pass
+        _roamer_socket = None
+
+
+atexit.register(_close_roamer_socket)
+
 
 def load_memory_runtime():
     try:
@@ -132,16 +148,21 @@ def load_agent_runtime():
         **load_memory_runtime(),
     }
 
-# Send state signals to C roamer Unix socket
+# Send state signals to C roamer Unix socket. Keep one connection open so
+# rapid STATE/TEXT updates preserve order during streaming.
 def send_roamer_lines(lines: list[str]):
-    try:
-        payload = "".join(f"{line}\n" for line in lines)
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.connect(SOCKET_PATH)
-        s.sendall(payload.encode("utf-8"))
-        s.close()
-    except Exception:
-        pass
+    global _roamer_socket
+    payload = "".join(f"{line}\n" for line in lines).encode("utf-8")
+    for _ in range(2):
+        try:
+            if _roamer_socket is None:
+                _roamer_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                _roamer_socket.connect(SOCKET_PATH)
+            _roamer_socket.sendall(payload)
+            return
+        except OSError:
+            _close_roamer_socket()
+    pass
 
 def send_roamer_state(state: str):
     send_roamer_lines([f"STATE {state}"])
@@ -584,7 +605,7 @@ def run_agent(query: str, run_mode: str | None = None):
     max_tool_calls_per_round = config_int(config, "max_tool_calls_per_round", 4)
     history_max_messages = config_int(config, "history_max_messages", 16)
     history_summary_max_entries = config_int(config, "history_summary_max_entries", 12)
-    stream_bubble_updates = config_bool(config, "stream_bubble_updates", False)
+    stream_bubble_updates = config_bool(config, "stream_bubble_updates", True)
     memory_store_policy = str(config.get("memory_store_policy", "salient"))
     
     if not api_key:
@@ -609,6 +630,7 @@ def run_agent(query: str, run_mode: str | None = None):
         max_retries=max_retries,
         max_completion_tokens=config_int(config, "max_tokens", 1000),
         stream_chunk_timeout=request_timeout,
+        streaming=True,
     )
     
     # Chat mode is a true no-tool Q&A mode; assist/act still pass through policy.
@@ -689,6 +711,8 @@ def run_agent(query: str, run_mode: str | None = None):
     
     # 3. Define LangGraph nodes
     tool_round_counter = {"count": 0}
+    streamed_state = {"sent": False, "started_at": 0.0}
+    streamed_bubble_update = {"sent": False}
 
     def call_model(state: AgentState):
         send_roamer_state("thinking")
@@ -706,6 +730,9 @@ def run_agent(query: str, run_mode: str | None = None):
         started = time.monotonic()
         response = None
         try:
+            first_chunk = True
+            last_bubble_update_at = 0.0
+            last_bubble_text = ""
             for chunk in model_with_tools.stream(messages):
                 if response is None:
                     response = chunk
@@ -713,15 +740,34 @@ def run_agent(query: str, run_mode: str | None = None):
                     response += chunk
                     
                 if chunk.content:
+                    if first_chunk:
+                        send_roamer_state("streaming")
+                        streamed_state["sent"] = True
+                        streamed_state["started_at"] = time.monotonic()
+                        first_chunk = False
                     partial_text = content_to_text(response.content)
                     if stream_bubble_updates:
-                        send_roamer_text(markdown_to_display_text(partial_text))
+                        display_text = markdown_to_display_text(partial_text)
+                        now = time.monotonic()
+                        if display_text and (
+                            now - last_bubble_update_at >= 0.03 or
+                            len(display_text) - len(last_bubble_text) >= 20
+                        ):
+                            send_roamer_text(display_text)
+                            streamed_bubble_update["sent"] = True
+                            last_bubble_update_at = now
+                            last_bubble_text = display_text
                     print(content_to_text(chunk.content), end="", flush=True)
         except Exception as e:
             tracer.emit("model_call_error", error=str(e))
             raise
                 
         if response and content_to_text(response.content):
+            if stream_bubble_updates:
+                display_text = markdown_to_display_text(content_to_text(response.content))
+                if display_text and display_text != last_bubble_text:
+                    send_roamer_text(display_text)
+                    streamed_bubble_update["sent"] = True
             print() # Print final newline
 
         if response is None:
@@ -967,7 +1013,15 @@ def run_agent(query: str, run_mode: str | None = None):
 
     print(f"\n🐾 Response:\n{final_response}")
     display_response = markdown_to_display_text(final_response)
-    send_roamer_text_and_state(display_response, "done")
+    if status == "ok" and streamed_state["sent"]:
+        min_streaming_seconds = config_float(config, "min_streaming_animation_seconds", 0.8)
+        elapsed = time.monotonic() - streamed_state["started_at"]
+        if elapsed < min_streaming_seconds:
+            time.sleep(min_streaming_seconds - elapsed)
+    if status == "ok" and stream_bubble_updates and streamed_bubble_update["sent"]:
+        send_roamer_state("done")
+    else:
+        send_roamer_text_and_state(display_response, "done")
 
     try:
         proposal_path = maybe_write_turn_work_brief_proposal(config, query, final_response, tracer=tracer)

@@ -18,6 +18,7 @@ void window_request_quit(void) {
 #include <unistd.h>
 #include <sys/stat.h>
 #include <glib.h>
+#include <pthread.h>
 
 /* ── helpers ───────────────────────────────────────────────────────── */
 
@@ -177,12 +178,36 @@ int window_init(RoamerWindow *w) {
     return 0;
 }
 
+static void *music_monitor_thread(void *arg) {
+    Roamer *r = (Roamer *)arg;
+    while (1) {
+        FILE *fp = popen("busctl --user list 2>/dev/null | grep org.mpris.MediaPlayer2 | awk '{print $1}' | while read -r service; do "
+                         "if busctl --user get-property \"$service\" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player PlaybackStatus 2>/dev/null | grep -q \"Playing\"; then "
+                         "echo \"1\"; exit 0; fi; done; echo \"0\"", "r");
+        if (fp) {
+            char val[16] = {0};
+            if (fgets(val, sizeof(val), fp)) {
+                r->music_playing = (val[0] == '1');
+            }
+            pclose(fp);
+        }
+        sleep(2);
+    }
+    return NULL;
+}
+
 /* ── main loop ─────────────────────────────────────────────────────── */
 
 void window_run(RoamerWindow *w, Roamer *r) {
     int x11_fd = ConnectionNumber(w->dpy);
     char buf[16384];
     int buf_len = 0;
+
+    /* Start background music playback monitor */
+    pthread_t music_tid;
+    if (pthread_create(&music_tid, NULL, music_monitor_thread, r) == 0) {
+        pthread_detach(music_tid);
+    }
 
     while (!g_quit) {
         /* drain X events */
@@ -299,18 +324,21 @@ void window_run(RoamerWindow *w, Roamer *r) {
                     for (int i = 0; i < n; i++) {
                         if (read_buf[i] == '\n') {
                             buf[buf_len] = '\0';
-                            if (strncmp(buf, "STATE ", 6) == 0) {
-                                const char *state_str = buf + 6;
-                                enum RoamerState new_state = r->state;
-                                if (strcmp(state_str, "thinking") == 0)      new_state = ST_THINKING;
-                                else if (strcmp(state_str, "looping") == 0)  new_state = ST_LOOPING;
-                                else if (strcmp(state_str, "done") == 0)     new_state = ST_DONE;
-                                else if (strcmp(state_str, "idle") == 0)     new_state = ST_WALKING;
+                              if (strncmp(buf, "STATE ", 6) == 0) {
+                                  const char *state_str = buf + 6;
+                                  enum RoamerState new_state = r->state;
+                                  if (strcmp(state_str, "thinking") == 0)      new_state = ST_THINKING;
+                                  else if (strcmp(state_str, "looping") == 0)  new_state = ST_LOOPING;
+                                  else if (strcmp(state_str, "streaming") == 0) new_state = ST_STREAMING;
+                                  else if (strcmp(state_str, "done") == 0)     new_state = ST_DONE;
+                                  else if (strcmp(state_str, "idle") == 0)     new_state = ST_WALKING;
 
-                                if (new_state != r->state) {
-                                    roamer_set_agent_state(r, new_state);
-                                }
-                            } else if (strncmp(buf, "TEXT ", 5) == 0) {
+                                  if (new_state != r->state) {
+                                      roamer_set_agent_state(r, new_state);
+                                  }
+                              } else if (strncmp(buf, "MUSIC ", 6) == 0) {
+                                 r->music_playing = atoi(buf + 6);
+                             } else if (strncmp(buf, "TEXT ", 5) == 0) {
                                 const char *hex = buf + 5;
                                 int hex_len = strlen(hex);
                                 int text_len = 0;
@@ -330,7 +358,10 @@ void window_run(RoamerWindow *w, Roamer *r) {
                                 }
                                 r->speech_active = 1;
                                 r->speech_timer = SPEECH_TIMER;
-                                if (r->state != ST_THINKING && r->state != ST_LOOPING && r->state != ST_DONE) {
+                                if (r->state != ST_THINKING &&
+                                    r->state != ST_LOOPING &&
+                                    r->state != ST_STREAMING &&
+                                    r->state != ST_DONE) {
                                     roamer_set_agent_state(r, ST_SPEAKING);
                                 }
                             }

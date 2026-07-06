@@ -125,6 +125,12 @@ static void update_looping(Roamer *r) {
     r->walk_cycle += 0.15;
 }
 
+static void update_streaming(Roamer *r) {
+    r->state_timer++;
+    /* Stay planted while drawing typing frames. */
+    r->walk_cycle += 0.05;
+}
+
 static void update_done(Roamer *r) {
     r->state_timer++;
     if (r->jump_y < 0 || r->jump_vy != 0) {
@@ -199,6 +205,7 @@ void roamer_update(Roamer *r, int screen_width) {
     case ST_SITTING:  update_sitting(r);               break;
     case ST_THINKING: update_thinking(r);              break;
     case ST_LOOPING:  update_looping(r);               break;
+    case ST_STREAMING:update_streaming(r);             break;
     case ST_DONE:     update_done(r);                  break;
     case ST_HOVER:    update_hover(r);                 break;
     case ST_SPEAKING: update_speaking(r);              break;

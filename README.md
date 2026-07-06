@@ -197,7 +197,8 @@ or store it in `~/.roamer/config.json`:
   "skills_enabled": true,
   "skill_metadata_max_bytes": 8000,
   "memory_store_policy": "salient",
-  "stream_bubble_updates": false
+  "stream_bubble_updates": true,
+  "min_streaming_animation_seconds": 0.8
 }
 ```
 
@@ -207,9 +208,11 @@ already exist.
 The loop-budget settings keep a query from leaving the roamer stuck in a
 thinking/loading state. If a query hits the budget or an API/tool error, the
 agent sends a final speech bubble and returns the roamer to the done animation.
-The terminal can still stream model output, but the speech bubble defaults to
-final-only updates so Markdown tables and other structured output are formatted
-only after the full response is available.
+The terminal streams model output, and the speech bubble streams response
+updates by default. Set `stream_bubble_updates` to `false` for final-only bubble
+updates when structured Markdown should be formatted only after the full
+response is available. `min_streaming_animation_seconds` keeps the typing
+animation visible briefly even when the model response completes quickly.
 
 Harness settings add observability and context control:
 
@@ -531,6 +534,7 @@ commands:
 ```text
 STATE thinking
 STATE looping
+STATE streaming
 STATE done
 STATE idle
 TEXT <utf8 bytes encoded as lowercase hex>
@@ -540,6 +544,7 @@ State meanings:
 
 - `thinking`: show the thinking pose and thought dots.
 - `looping`: show a loading loop while tools run.
+- `streaming`: show the typing animation while model text is streaming.
 - `done`: show the happy completion pose briefly, then return to walking.
 - `idle`: return to walking.
 - `TEXT`: show a temporary speech bubble above the roamer.

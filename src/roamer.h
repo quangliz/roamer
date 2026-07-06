@@ -33,8 +33,8 @@
 #define TARGET_FPS      20
 #define FRAME_US        (1000000 / TARGET_FPS)
 #define WIN_HEIGHT      240
-#define CHAR_W          48  /* 16 sprite px × 3 scale */
-#define CHAR_H          48  /* 16 sprite px × 3 scale */
+#define CHAR_W          72  /* 24 sprite px × 3 scale */
+#define CHAR_H          60  /* 20 sprite px × 3 scale */
 #define SPEECH_SECONDS  30
 #define SPEECH_TIMER    (TARGET_FPS * SPEECH_SECONDS)
 
@@ -56,6 +56,7 @@ enum RoamerState {
     ST_LOOPING,
     ST_HOVER,
     ST_SPEAKING,
+    ST_STREAMING,
     ST_COUNT
 };
 
@@ -84,6 +85,9 @@ typedef struct {
 
     /* sleep z animation */
     int  sleep_z_frame;
+
+    /* music notes animation */
+    int  music_playing;
 
     /* speech bubble */
     char speech_text[4096];

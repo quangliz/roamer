@@ -50,6 +50,8 @@ fi
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
     --socket "$SOCKET_PATH" state thinking
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
+    --socket "$SOCKET_PATH" state streaming
+PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
     --socket "$SOCKET_PATH" text "smoke test"
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
     --socket "$SOCKET_PATH" text "Tóm tắt tiếng Việt ổn chứ? 🌊🦀"

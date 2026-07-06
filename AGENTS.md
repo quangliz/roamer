@@ -70,6 +70,7 @@ The C process accepts newline-delimited socket commands:
 ```text
 STATE thinking
 STATE looping
+STATE streaming
 STATE done
 STATE idle
 TEXT <utf8 bytes encoded as hex>
@@ -104,10 +105,9 @@ printed `🐾 Tool Call:` line, and whether memory lookup/writeback is failing.
 The agent should always send either a final response or an error bubble before
 returning the roamer to `done`.
 
-Keep `stream_bubble_updates` false by default. Streaming partial chunks into the
-native bubble breaks Markdown/table formatting because partial responses are not
-complete Markdown documents yet. It is fine for stdout to stream while the
-bubble receives only the final formatted response.
+Keep `stream_bubble_updates` true by default for the native response bubble.
+Set it false only when a workflow needs final-only Markdown/table formatting,
+because partial responses are not complete Markdown documents yet.
 
 ## Safety and Diagnosis
 
