@@ -23,7 +23,8 @@ fi
 usage() {
     cat >&2 <<'EOF'
 Usage: roamer-ask [--backend auto|qt|zenity|cli] [--mode chat|assist|act] [--choose-mode]
-       roamer-ask --harness-status|--context-health|--work-brief
+       roamer-ask --harness-status|--context-health|--work-brief|--session-recap
+       roamer-ask --commands
 
 Environment:
   ROAMER_INPUT_BACKEND=auto|qt|zenity|cli
@@ -61,7 +62,7 @@ while [ "$#" -gt 0 ]; do
             CHOOSE_MODE="1"
             shift
             ;;
-        --harness-status|--context-health|--work-brief)
+        --harness-status|--context-health|--work-brief|--session-recap|--commands)
             if [ -n "$ACTION" ]; then
                 echo "Only one quick action can be used at a time" >&2
                 usage
@@ -118,9 +119,9 @@ finally:
 PY
 }
 
-run_quick_action() {
+run_agent_action() {
     resolve_agent_script
-    OUTPUT=$($PYTHON "$AGENT_SCRIPT" "$1")
+    OUTPUT=$($PYTHON "$AGENT_SCRIPT" "$@")
     status=$?
     if [ -n "$OUTPUT" ]; then
         printf '%s\n' "$OUTPUT"
@@ -129,13 +130,77 @@ run_quick_action() {
     return "$status"
 }
 
-query_action() {
+run_quick_action() {
+    run_agent_action "$1"
+}
+
+prompt_commands_text() {
+    cat <<'EOF'
+# Roamer Prompt Commands
+
+Read-only:
+- /status: show harness status
+- /health: show context health
+- /work: show current work brief
+- /recap: show session recap
+- /help or /commands: show this command list
+
+Short-term context:
+- /note <text>: add a working note
+- /goal <text> or /focus <text>: set work focus
+- /task <text>: add a task
+- /blocker <text>: add a blocker
+- /decision <text>: record a decision
+- /done <id>: mark a task done
+
+Run modes:
+- /chat <text>: ask without tools
+- /assist <text>: use work-support mode
+- /act <text>: allow policy-gated tools
+- /mode chat|assist|act <text>: choose a mode for one query
+EOF
+}
+
+run_launcher_action() {
+    case "$1" in
+        --commands)
+            OUTPUT="$(prompt_commands_text)"
+            printf '%s\n' "$OUTPUT"
+            send_bubble_text "$OUTPUT"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+set_local_query_action() {
+    LOCAL_QUERY_ACTION=""
     case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
-        /status|/harness-status) echo "--harness-status" ;;
-        /health|/context-health) echo "--context-health" ;;
-        /work|/work-brief) echo "--work-brief" ;;
+        /help|/commands) LOCAL_QUERY_ACTION="--commands" ;;
         *) return 1 ;;
     esac
+    return 0
+}
+
+set_query_action() {
+    QUERY_ACTION_ARGS=()
+    LOWER_ACTION_QUERY="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+    case "$LOWER_ACTION_QUERY" in
+        /status|/harness-status) QUERY_ACTION_ARGS=("--harness-status") ;;
+        /health|/context-health) QUERY_ACTION_ARGS=("--context-health") ;;
+        /work|/work-brief) QUERY_ACTION_ARGS=("--work-brief") ;;
+        /recap|/session-recap) QUERY_ACTION_ARGS=("--session-recap") ;;
+        "/note "*) QUERY_ACTION_ARGS=("--add-working-note" "${1:6}") ;;
+        "/goal "*) QUERY_ACTION_ARGS=("--set-work-focus" "${1:6}") ;;
+        "/focus "*) QUERY_ACTION_ARGS=("--set-work-focus" "${1:7}") ;;
+        "/task "*) QUERY_ACTION_ARGS=("--add-work-task" "${1:6}") ;;
+        "/blocker "*) QUERY_ACTION_ARGS=("--add-work-blocker" "${1:9}") ;;
+        "/decision "*) QUERY_ACTION_ARGS=("--add-work-decision" "${1:10}") ;;
+        "/done "*) QUERY_ACTION_ARGS=("--complete-work-task" "${1:6}") ;;
+        *) return 1 ;;
+    esac
+    return 0
 }
 
 apply_query_mode_directive() {
@@ -203,6 +268,9 @@ parse_mode_result() {
 validate_mode || exit 2
 
 if [ -n "$ACTION" ]; then
+    if run_launcher_action "$ACTION"; then
+        exit $?
+    fi
     run_quick_action "$ACTION"
     exit $?
 fi
@@ -294,8 +362,13 @@ case "$BACKEND" in
 esac
 
 if [ -n "$QUERY" ]; then
-    if ACTION_FROM_QUERY=$(query_action "$QUERY"); then
-        run_quick_action "$ACTION_FROM_QUERY"
+    if set_local_query_action "$QUERY"; then
+        run_launcher_action "$LOCAL_QUERY_ACTION"
+        exit $?
+    fi
+
+    if set_query_action "$QUERY"; then
+        run_agent_action "${QUERY_ACTION_ARGS[@]}"
         exit $?
     fi
 

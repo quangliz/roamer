@@ -68,6 +68,7 @@ TOOL_POLICY = {
     "clear_work_brief": ("side_effect", "clears the structured Roamer work brief"),
     "propose_work_brief_update": ("read", "drafts reviewed work-brief updates without applying them"),
     "context_health_check": ("read", "checks short-term work context health without changing it"),
+    "session_recap": ("read", "summarizes current work state, health, and recent context without changing it"),
     "harness_status": ("read", "reports current harness, permissions, context, work, and observability status"),
     "apply_work_brief_proposal": ("side_effect", "applies a reviewed work-brief proposal to short-term context"),
     "list_mcp_tools": ("read", "lists tools exposed by configured MCP servers"),

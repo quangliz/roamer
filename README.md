@@ -316,17 +316,23 @@ ROAMER_CHOOSE_MODE=1 ./roamer-ask
 ./roamer-ask --harness-status
 ./roamer-ask --context-health
 ./roamer-ask --work-brief
+./roamer-ask --session-recap
+./roamer-ask --commands
 ```
 
 `roamer-ask` uses `default_run_mode` unless `ROAMER_RUN_MODE` or `--mode`
 selects `chat`, `assist`, or `act` for that prompt. Use
 `ROAMER_CHOOSE_MODE=1` or `--choose-mode` to pick the mode from the prompt UI
-for a single turn. The status, context-health, and work-brief quick actions do
-not open the prompt UI or call the model. From the normal prompt, `/status`,
-`/health`, and `/work` run those same local quick actions and mirror the result
-to the speech bubble when the roamer socket is available. Prefix a normal
-prompt with `/chat ...`, `/assist ...`, `/act ...`, or `/mode chat ...` to
-select the run mode for just that query.
+for a single turn. The status, context-health, work-brief, session-recap, and
+commands quick actions do not open the prompt UI or call the model. From the
+normal prompt, `/status`, `/health`, `/work`, `/recap`, `/help`, and
+`/commands` run local quick actions and mirror the result to the speech bubble
+when the roamer socket is available. Prompt command `/note ...` adds a
+short-term working note. Prompt commands `/goal ...` or `/focus ...`,
+`/task ...`, `/blocker ...`, `/decision ...`, and `/done <id>` update the
+short-term work brief directly. Prefix a normal prompt with `/chat ...`,
+`/assist ...`, `/act ...`, or `/mode chat ...` to select the run mode for just
+that query.
 
 To bypass the query UI:
 
@@ -341,6 +347,7 @@ Memory inspection and forgetting do not require an OpenAI API call:
 python3 agent/agent.py --list-memories
 python3 agent/agent.py --forget-memory 12
 python3 agent/agent.py --list-working-notes
+python3 agent/agent.py --add-working-note "Remember this for the current task"
 python3 agent/agent.py --clear-working-notes
 python3 agent/agent.py --work-brief
 python3 agent/agent.py --set-work-focus "Prepare the Roamer harness milestone"
@@ -355,6 +362,7 @@ decision: Keep proposal review-only"
 python3 agent/agent.py --apply-work-brief-proposal
 python3 agent/agent.py --apply-work-brief-proposal --force-work-brief-proposal
 python3 agent/agent.py --context-health
+python3 agent/agent.py --session-recap
 python3 agent/agent.py --harness-status
 python3 agent/agent.py --clear-work-brief
 python3 agent/agent.py --trace-report ~/.roamer/traces/20260706-120000-1234.jsonl
@@ -375,8 +383,9 @@ harness policy.
 
 Working notes are short-term context for the current work stream, not durable
 personal memory. The agent can use `list_working_notes`, `add_working_note`, and
-`clear_working_notes` to keep lightweight task state across turns. Older chat
-turns are compacted into `working_notes.json` before they are trimmed from
+`clear_working_notes` to keep lightweight task state across turns; the user can
+also add one directly with `--add-working-note` or `/note ...`. Older chat turns
+are compacted into `working_notes.json` before they are trimmed from
 `history.json`.
 
 The structured work brief is a scan-friendly layer over the same short-term
@@ -399,6 +408,9 @@ sidecar.
 `context_health_check` and `--context-health` report missing focus, too many
 open tasks, blockers, stale context, and full scratchpads before those issues
 quietly degrade future answers.
+`session_recap` and `--session-recap` produce a read-only current-state handoff:
+focus, context health, work brief, open items, recent compacted history,
+working notes, and suggested next step without calling the model.
 `harness_status` and `--harness-status` provide a human-readable control-plane
 snapshot: model and tool budgets, approval mode, context settings, work brief,
 proposal freshness, memory, skills, MCP, traces, eval fixtures, and handoff

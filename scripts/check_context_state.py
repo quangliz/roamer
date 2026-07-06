@@ -19,11 +19,14 @@ def main():
 
         first_id = context_state.add_working_note("Investigate context compaction.", source="test")
         second_id = context_state.add_working_note("Keep the final answer concise.", source="test")
+        cli_id = context_state.add_working_note("Remember this from launcher.", source="cli")
         assert first_id == 1
         assert second_id == 2
+        assert cli_id == 3
         rendered = context_state.format_working_notes()
         assert "Investigate context compaction." in rendered
         assert "Keep the final answer concise." in rendered
+        assert "(cli): Remember this from launcher." in rendered
 
         assert context_state.format_work_brief() == "No work brief found."
         focus = context_state.set_work_focus("Prepare a release brief for Roamer.")
@@ -71,6 +74,12 @@ def main():
         report = context_state.format_context_health_report(health)
         assert "Context health: WARN" in report
         assert "open_blockers" in report
+        recap = context_state.format_session_recap()
+        assert "# Roamer Session Recap" in recap
+        assert "Context health: WARN" in recap
+        assert "Focus: Prepare a release brief for Roamer." in recap
+        assert "Need DISPLAY for live smoke." in recap
+        assert "Resolve or clarify the open blocker" in recap
 
         messages = []
         for idx in range(6):
@@ -86,6 +95,10 @@ def main():
         assert "Compacted conversation summary" in prompt_context
         assert "user turn 3" in prompt_context
         assert "Working notes" in prompt_context
+        recap_with_history = context_state.format_session_recap()
+        assert "Compacted conversation summary:" in recap_with_history
+        assert "Working notes:" in recap_with_history
+        assert "assistant turn 3" in recap_with_history
 
         proposal_path = os.path.join(tmp, "proposal.md")
         proposal_json_path = os.path.join(tmp, "proposal.json")
@@ -118,7 +131,7 @@ def main():
         assert "Keep proposal review-only" in applied_brief
 
         cleared = context_state.clear_working_notes()
-        assert cleared == 2
+        assert cleared == 3
         assert context_state.format_working_notes() == "No working notes found."
         assert "Compacted conversation summary" in context_state.format_context_state_for_prompt()
         cleared_brief = context_state.clear_work_brief()

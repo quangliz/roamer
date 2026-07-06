@@ -35,6 +35,8 @@ def main():
         assert help_result.returncode == 0, help_result.stdout
         assert "--mode chat|assist|act" in help_result.stdout
         assert "--choose-mode" in help_result.stdout
+        assert "--session-recap" in help_result.stdout
+        assert "--commands" in help_result.stdout
 
         invalid_result = run([launcher, "--backend", "cli", "--mode", "launch"])
         assert invalid_result.returncode == 2, invalid_result.stdout
@@ -48,6 +50,17 @@ def main():
         quick_work = run([launcher, "--work-brief"])
         assert quick_work.returncode == 0, quick_work.stdout
         assert '"--work-brief"' in quick_work.stdout
+
+        quick_recap = run([launcher, "--session-recap"])
+        assert quick_recap.returncode == 0, quick_recap.stdout
+        assert '"--session-recap"' in quick_recap.stdout
+
+        quick_commands = run([launcher, "--commands"])
+        assert quick_commands.returncode == 0, quick_commands.stdout
+        assert "# Roamer Prompt Commands" in quick_commands.stdout
+        assert "/note <text>" in quick_commands.stdout
+        assert '"--query"' not in quick_commands.stdout
+        assert "Ask Clawd:" not in quick_commands.stdout
 
         conflicting_actions = run([launcher, "--harness-status", "--context-health"])
         assert conflicting_actions.returncode == 2, conflicting_actions.stdout
@@ -93,6 +106,49 @@ def main():
         assert slash_work.returncode == 0, slash_work.stdout
         assert '"--work-brief"' in slash_work.stdout
 
+        slash_recap = run([launcher, "--backend", "cli"], input="/recap\n")
+        assert slash_recap.returncode == 0, slash_recap.stdout
+        assert '"--session-recap"' in slash_recap.stdout
+
+        slash_help = run([launcher, "--backend", "cli"], input="/help\n")
+        assert slash_help.returncode == 0, slash_help.stdout
+        assert "# Roamer Prompt Commands" in slash_help.stdout
+        assert '"--query"' not in slash_help.stdout
+
+        slash_commands = run([launcher, "--backend", "cli"], input="/commands\n")
+        assert slash_commands.returncode == 0, slash_commands.stdout
+        assert "# Roamer Prompt Commands" in slash_commands.stdout
+
+        slash_note = run([launcher, "--backend", "cli"], input="/note Remember this locally\n")
+        assert slash_note.returncode == 0, slash_note.stdout
+        assert '"--add-working-note", "Remember this locally"' in slash_note.stdout
+        assert '"--query"' not in slash_note.stdout
+
+        slash_goal = run([launcher, "--backend", "cli"], input="/goal Ship the harness slice\n")
+        assert slash_goal.returncode == 0, slash_goal.stdout
+        assert '"--set-work-focus", "Ship the harness slice"' in slash_goal.stdout
+        assert '"--query"' not in slash_goal.stdout
+
+        slash_focus = run([launcher, "--backend", "cli"], input="/focus Keep Roamer useful\n")
+        assert slash_focus.returncode == 0, slash_focus.stdout
+        assert '"--set-work-focus", "Keep Roamer useful"' in slash_focus.stdout
+
+        slash_task = run([launcher, "--backend", "cli"], input="/task Add quick work commands\n")
+        assert slash_task.returncode == 0, slash_task.stdout
+        assert '"--add-work-task", "Add quick work commands"' in slash_task.stdout
+
+        slash_blocker = run([launcher, "--backend", "cli"], input="/blocker Need user choice\n")
+        assert slash_blocker.returncode == 0, slash_blocker.stdout
+        assert '"--add-work-blocker", "Need user choice"' in slash_blocker.stdout
+
+        slash_decision = run([launcher, "--backend", "cli"], input="/decision Keep commands explicit\n")
+        assert slash_decision.returncode == 0, slash_decision.stdout
+        assert '"--add-work-decision", "Keep commands explicit"' in slash_decision.stdout
+
+        slash_done = run([launcher, "--backend", "cli"], input="/done 7\n")
+        assert slash_done.returncode == 0, slash_done.stdout
+        assert '"--complete-work-task", "7"' in slash_done.stdout
+
         slash_chat = run([launcher, "--backend", "cli"], input="/chat Think quietly\n")
         assert slash_chat.returncode == 0, slash_chat.stdout
         assert '"--query", "Think quietly", "--mode", "chat"' in slash_chat.stdout
@@ -113,6 +169,21 @@ def main():
         assert slash_chat_status_text.returncode == 0, slash_chat_status_text.stdout
         assert '"--query", "/status", "--mode", "chat"' in slash_chat_status_text.stdout
         assert '"--harness-status"' not in slash_chat_status_text.stdout
+
+        slash_chat_goal_text = run([launcher, "--backend", "cli"], input="/chat /goal Explain goals\n")
+        assert slash_chat_goal_text.returncode == 0, slash_chat_goal_text.stdout
+        assert '"--query", "/goal Explain goals", "--mode", "chat"' in slash_chat_goal_text.stdout
+        assert '"--set-work-focus"' not in slash_chat_goal_text.stdout
+
+        slash_chat_note_text = run([launcher, "--backend", "cli"], input="/chat /note Explain notes\n")
+        assert slash_chat_note_text.returncode == 0, slash_chat_note_text.stdout
+        assert '"--query", "/note Explain notes", "--mode", "chat"' in slash_chat_note_text.stdout
+        assert '"--add-working-note"' not in slash_chat_note_text.stdout
+
+        slash_chat_help_text = run([launcher, "--backend", "cli"], input="/chat /help\n")
+        assert slash_chat_help_text.returncode == 0, slash_chat_help_text.stdout
+        assert '"--query", "/help", "--mode", "chat"' in slash_chat_help_text.stdout
+        assert "# Roamer Prompt Commands" not in slash_chat_help_text.stdout
 
         env_choose = os.environ.copy()
         env_choose["ROAMER_INPUT_BACKEND"] = "cli"

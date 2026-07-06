@@ -25,6 +25,7 @@ from harness import (
     truncate_tool_result,
 )
 from context_state import (
+    add_working_note,
     add_work_item,
     apply_work_brief_proposal,
     append_history_summary,
@@ -33,6 +34,7 @@ from context_state import (
     evaluate_context_health,
     format_context_health_report,
     format_context_state_for_prompt,
+    format_session_recap,
     format_work_brief,
     format_work_brief_proposal,
     format_working_notes,
@@ -961,6 +963,7 @@ if __name__ == "__main__":
     parser.add_argument("--forget-memory", type=int, help="Forget a long-term memory by numeric id and exit")
     parser.add_argument("--memory-limit", type=int, default=20, help="Maximum memories to list with --list-memories")
     parser.add_argument("--list-working-notes", action="store_true", help="List short-term working notes and exit")
+    parser.add_argument("--add-working-note", type=str, help="Add a short-term working note and exit")
     parser.add_argument("--clear-working-notes", action="store_true", help="Clear short-term working notes and exit")
     parser.add_argument("--work-brief", action="store_true", help="List structured short-term work focus, tasks, blockers, decisions, and links")
     parser.add_argument("--set-work-focus", type=str, help="Set structured short-term work focus and exit")
@@ -977,6 +980,7 @@ if __name__ == "__main__":
     parser.add_argument("--apply-work-brief-proposal", nargs="?", const="", help="Apply a reviewed work-brief proposal JSON sidecar and exit")
     parser.add_argument("--force-work-brief-proposal", action="store_true", help="Apply a stale work-brief proposal even if the current brief changed")
     parser.add_argument("--context-health", action="store_true", help="Report health of short-term work context and compacted history")
+    parser.add_argument("--session-recap", action="store_true", help="Print a read-only recap of current work state, health, and recent context")
     parser.add_argument("--harness-status", action="store_true", help="Report current Roamer harness, permissions, context, work, and observability status")
     parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
     parser.add_argument("--trace-retrospective", nargs="*", help="Evaluate multiple JSONL traces, or omit paths to use recent traces")
@@ -1011,6 +1015,9 @@ if __name__ == "__main__":
             print(f"No active memory found with id {args.forget_memory}.")
     elif args.list_working_notes:
         print(format_working_notes())
+    elif args.add_working_note is not None:
+        note_id = add_working_note(args.add_working_note, source="cli")
+        print(f"Added working note {note_id}." if note_id else "No working note added.")
     elif args.clear_working_notes:
         count = clear_working_notes()
         print(f"Cleared {count} working note(s).")
@@ -1086,6 +1093,8 @@ if __name__ == "__main__":
         )
     elif args.context_health:
         print(format_context_health_report())
+    elif args.session_recap:
+        print(format_session_recap())
     elif args.harness_status:
         print(format_harness_status(load_config()))
     elif args.trace_report:
@@ -1184,4 +1193,4 @@ if __name__ == "__main__":
     elif args.query:
         run_agent(args.query, run_mode=args.mode)
     else:
-        parser.error("--query is required unless a memory, work-context, or trace command is used")
+        parser.error("--query is required unless a memory, work-context, recap, or trace command is used")

@@ -15,6 +15,7 @@ from context_state import (
     format_work_brief,
     format_work_brief_proposal,
     format_context_health_report,
+    format_session_recap,
     format_working_notes,
     load_work_brief_proposal,
     set_work_focus as save_work_focus,
@@ -309,6 +310,14 @@ def context_health_check() -> str:
         return f"Error checking context health: {e}"
 
 @tool
+def session_recap() -> str:
+    """Return a read-only recap of current work state, health, and recent context."""
+    try:
+        return format_session_recap()
+    except Exception as e:
+        return f"Error building session recap: {e}"
+
+@tool
 def harness_status() -> str:
     """Report Roamer harness, permissions, context, work, and observability status."""
     try:
@@ -525,6 +534,7 @@ ALL_TOOLS = [
     clear_work_brief,
     propose_work_brief_update,
     context_health_check,
+    session_recap,
     harness_status,
     apply_work_brief_proposal,
     list_mcp_tools,

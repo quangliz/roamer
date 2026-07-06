@@ -585,6 +585,109 @@ def format_context_health_report(health=None):
     return "\n".join(lines)
 
 
+def _item_is_open(item):
+    status = str(item.get("status", "open") or "open").strip().lower()
+    return status not in {"done", "closed", "complete", "completed", "resolved"}
+
+
+def _format_recent_entries(title, entries, max_entries):
+    lines = [title]
+    if not entries:
+        lines.append("- none")
+        return lines
+    for item in entries[-max(1, int(max_entries)) :]:
+        if isinstance(item, dict):
+            text = str(item.get("text", "") or "").strip()
+            created = str(item.get("created_at", "") or "").strip()
+            prefix = f"{created}: " if created else ""
+            lines.append(f"- {prefix}{text}")
+        else:
+            lines.append(f"- {str(item).strip()}")
+    return lines
+
+
+def format_session_recap(max_notes=5, max_summaries=5, max_items=8):
+    state = load_context_state()
+    health = evaluate_context_health()
+    work = state.get("work", {})
+    items = work.get("items", [])
+    open_items = [item for item in items if _item_is_open(item)]
+    blockers = [item for item in open_items if item.get("kind") == "blocker"]
+    tasks = [item for item in open_items if item.get("kind") == "task"]
+
+    lines = [
+        "# Roamer Session Recap",
+        "",
+        f"Generated: {_now()}",
+        "",
+        "## Current State",
+        "",
+        f"- Focus: {health.get('focus') or '(none)'}",
+        f"- Context health: {str(health.get('status', 'pass')).upper()}",
+        f"- Updated: {health.get('updated_at') or 'unknown'}",
+    ]
+    counts = health.get("counts", {})
+    lines.append(
+        "- Counts: "
+        f"notes={counts.get('notes', 0)}, "
+        f"summaries={counts.get('conversation_summary', 0)}, "
+        f"work_items={counts.get('work_items', 0)}, "
+        f"open_tasks={counts.get('open_tasks', 0)}, "
+        f"open_blockers={counts.get('open_blockers', 0)}"
+    )
+
+    lines.extend(["", "## Work Brief", "", format_work_brief()])
+
+    issues = health.get("issues", [])
+    lines.extend(["", "## Health Notes", ""])
+    if issues:
+        for issue in issues:
+            lines.append(f"- {issue['severity'].upper()} {issue['code']}: {issue['message']}")
+    else:
+        lines.append("- none")
+
+    lines.extend(["", "## Open Items", ""])
+    selected_items = blockers + [item for item in tasks if item not in blockers]
+    selected_items = selected_items[: max(1, int(max_items))]
+    if selected_items:
+        for item in selected_items:
+            lines.append(
+                f"- [{item.get('id')}] {item.get('kind', 'item')} "
+                f"({item.get('status', 'open')}): {item.get('text', '')}"
+            )
+    else:
+        lines.append("- none")
+
+    lines.extend(["", "## Recent Context", ""])
+    lines.extend(_format_recent_entries("Compacted conversation summary:", state.get("conversation_summary", []), max_summaries))
+    lines.append("")
+    lines.extend(_format_recent_entries("Working notes:", state.get("notes", []), max_notes))
+
+    lines.extend(["", "## Suggested Next Step", ""])
+    if blockers:
+        lines.append("- Resolve or clarify the open blocker(s) before expanding the work.")
+    elif tasks:
+        first_task = tasks[0]
+        lines.append(f"- Continue with task [{first_task.get('id')}]: {first_task.get('text', '')}")
+    elif not health.get("focus"):
+        lines.append("- Set a current work focus before starting a long support loop.")
+    else:
+        lines.append("- Ask the next question or update the work brief when the work stream changes.")
+    lines.extend(
+        [
+            "",
+            "## Commands",
+            "",
+            "- `python3 agent/agent.py --context-health`",
+            "- `python3 agent/agent.py --work-brief`",
+            "- `python3 agent/agent.py --propose-work-brief`",
+            "",
+            "This recap is read-only and does not call the model.",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def summarize_history_records(records, max_entries=DEFAULT_MAX_SUMMARY_ENTRIES):
     entries = []
     for record in records:

@@ -34,6 +34,10 @@ describe a similar control plane around the model:
 - OpenAI agent improvement loop: start with real traces, add feedback/evals,
   and use that evidence to propose targeted harness changes.
   https://developers.openai.com/cookbook/examples/agents_sdk/agent_improvement_loop
+- Codex CLI slash commands: local commands such as `/status`, `/goal`, and
+  `/compact` act as keyboard-first control surfaces for session state, task
+  goals, and long-context management.
+  https://developers.openai.com/codex/cli/slash-commands
 - OpenAI agent evals: start with traces while debugging behavior, then add
   graders, datasets, and eval runs as the workflow matures.
   https://developers.openai.com/api/docs/guides/agent-evals
@@ -130,6 +134,17 @@ Status: first pass implemented.
 - Add prompt mode directives `/chat ...`, `/assist ...`, `/act ...`, and
   `/mode <mode> ...` so a user can switch between Q&A, support, and action
   posture without reopening the launcher or changing persistent config.
+- Add `--session-recap` plus `/recap` as a read-only current-state handoff that
+  combines work brief, context health, recent compacted history, notes, and a
+  suggested next step without calling the model.
+- Add `--commands` plus `/help` and `/commands` as a local command-discovery
+  surface, giving the desktop prompt a small equivalent of Codex's slash
+  command popup.
+- Add `/note ...` and `--add-working-note` so the user can add short-term
+  scratchpad context from the desktop prompt without creating durable memory.
+- Add explicit work-state prompt commands `/goal`, `/focus`, `/task`,
+  `/blocker`, `/decision`, and `/done` so the desktop prompt can steer the
+  support loop without sending every state update through the model.
 
 ### M1: Central Tool Policy and Approvals
 
@@ -178,6 +193,9 @@ Status: first pass implemented.
   agent tools `list_memories`, `remember_note`, `forget_memory`.
 - Add short-term working notes in `working_notes.json` plus agent tools
   `list_working_notes`, `add_working_note`, and `clear_working_notes`.
+- Expose direct user controls for short-term notes through
+  `--add-working-note` and `/note ...`, keeping scratchpad context separate
+  from sqlite-vec long-term memory.
 - Compact old chat turns into `working_notes.json` before trimming
   `history.json`.
 - Log memory lookup/write/decision events in traces.
@@ -283,6 +301,11 @@ Status: first work-brief pass implemented.
   tasks, open blockers, stale context, and scratchpad/history capacity.
 - Inject context-health warnings into the run prompt only when issues are
   present, and trace the status as `context_health_collected`.
+- Add `session_recap` and `--session-recap` as a compact, deterministic
+  read-only handoff for resuming or shifting work streams.
+- Map launcher `/goal ...` and related prompt commands to structured work brief
+  mutations, keeping the user-visible control surface close to Codex-style
+  session steering while preserving Roamer's explicit state model.
 - Follow-up: add model-assisted brief refresh after turns, using the proposal
   boundary and trace fixtures to evaluate whether summaries preserve the user's
   real intent.
