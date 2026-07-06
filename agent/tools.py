@@ -8,6 +8,7 @@ from langchain_core.tools import tool
 from config import load_config
 from context_state import (
     add_work_item,
+    apply_work_brief_proposal as apply_proposal_payload,
     add_working_note as add_note,
     clear_work_brief as clear_brief,
     clear_working_notes as clear_notes,
@@ -15,6 +16,7 @@ from context_state import (
     format_work_brief_proposal,
     format_context_health_report,
     format_working_notes,
+    load_work_brief_proposal,
     set_work_focus as save_work_focus,
     update_work_item,
 )
@@ -306,6 +308,25 @@ def context_health_check() -> str:
         return f"Error checking context health: {e}"
 
 @tool
+def apply_work_brief_proposal(proposal_json_path: str = "", force: bool = False) -> str:
+    """Apply a reviewed work-brief proposal JSON sidecar."""
+    try:
+        config = load_config()
+        path = os.path.expanduser(
+            proposal_json_path.strip()
+            or config.get("work_brief_proposal_json_path", "~/.roamer/work_brief_proposal.json")
+        )
+        counts = apply_proposal_payload(load_work_brief_proposal(path), allow_stale=bool(force))
+        return (
+            "Applied work brief proposal: "
+            f"focus={counts['focus']}, tasks={counts['tasks']}, blockers={counts['blockers']}, "
+            f"decisions={counts['decisions']}, links={counts['links']}, "
+            f"done_task_notes_skipped={counts['done_tasks_skipped']}."
+        )
+    except Exception as e:
+        return f"Error applying work brief proposal: {e}"
+
+@tool
 def list_mcp_tools(server_name: str = "") -> str:
     """List tools exposed by configured MCP stdio servers."""
     try:
@@ -495,6 +516,7 @@ ALL_TOOLS = [
     clear_work_brief,
     propose_work_brief_update,
     context_health_check,
+    apply_work_brief_proposal,
     list_mcp_tools,
     call_mcp_tool,
     capture_and_analyze_screen,

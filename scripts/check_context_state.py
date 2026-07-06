@@ -88,12 +88,15 @@ def main():
         assert "Working notes" in prompt_context
 
         proposal_path = os.path.join(tmp, "proposal.md")
+        proposal_json_path = os.path.join(tmp, "proposal.json")
         config = {
             "work_brief_auto_proposal_enabled": True,
             "work_brief_proposal_path": proposal_path,
+            "work_brief_proposal_json_path": proposal_json_path,
         }
         assert agent.maybe_write_turn_work_brief_proposal(config, "hello", "Plain answer.") == ""
         assert not os.path.exists(proposal_path)
+        assert not os.path.exists(proposal_json_path)
         written = agent.maybe_write_turn_work_brief_proposal(
             config,
             "plan release",
@@ -104,14 +107,52 @@ def main():
             proposal_file = f.read()
         assert "Task: Run final validation" in proposal_file
         assert "Decision: Keep proposal review-only" in proposal_file
+        assert os.path.exists(proposal_json_path)
+        counts = context_state.apply_work_brief_proposal(
+            context_state.load_work_brief_proposal(proposal_json_path)
+        )
+        assert counts["tasks"] == 1
+        assert counts["decisions"] == 1
+        applied_brief = context_state.format_work_brief()
+        assert "Run final validation" in applied_brief
+        assert "Keep proposal review-only" in applied_brief
 
         cleared = context_state.clear_working_notes()
         assert cleared == 2
         assert context_state.format_working_notes() == "No working notes found."
         assert "Compacted conversation summary" in context_state.format_context_state_for_prompt()
         cleared_brief = context_state.clear_work_brief()
-        assert cleared_brief == 6
+        assert cleared_brief == 8
         assert context_state.format_work_brief() == "No work brief found."
+
+        context_state.set_work_focus("Original stale-check focus.")
+        stale_md_path = os.path.join(tmp, "stale-proposal.md")
+        stale_json_path = os.path.join(tmp, "stale-proposal.json")
+        stale_result = context_state.write_work_brief_proposal_files(
+            stale_md_path,
+            stale_json_path,
+            "focus: Forced stale-check focus\ntask: Apply only with force",
+            current_brief=context_state.format_work_brief(),
+        )
+        assert stale_result["written"]
+        context_state.set_work_focus("Changed stale-check focus.")
+        try:
+            context_state.apply_work_brief_proposal(
+                context_state.load_work_brief_proposal(stale_json_path)
+            )
+            assert False, "stale work brief proposal should be rejected"
+        except ValueError as e:
+            assert "work brief changed" in str(e)
+        forced_counts = context_state.apply_work_brief_proposal(
+            context_state.load_work_brief_proposal(stale_json_path),
+            allow_stale=True,
+        )
+        assert forced_counts["focus"] == 1
+        assert forced_counts["tasks"] == 1
+        forced_brief = context_state.format_work_brief()
+        assert "Focus: Forced stale-check focus" in forced_brief
+        assert "Apply only with force" in forced_brief
+        assert context_state.clear_work_brief() == 2
 
     print("context state checks passed")
 

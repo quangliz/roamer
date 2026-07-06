@@ -20,6 +20,14 @@ describe a similar control plane around the model:
   define when a run should continue, pause, or stop; side effects like shell
   commands and edits are approval candidates.
   https://developers.openai.com/api/docs/guides/agents/guardrails-approvals
+- OpenAI Agents SDK human-in-the-loop: sensitive tool calls are surfaced as
+  pending interruptions, a person approves or rejects them, and the run resumes
+  from stored state.
+  https://openai.github.io/openai-agents-python/human_in_the_loop/
+- LangGraph human-in-the-loop: policy-checked tool calls can interrupt the
+  graph, save state through persistence, and resume after approve/edit/reject
+  decisions.
+  https://docs.langchain.com/oss/python/langchain/human-in-the-loop
 - OpenAI tracing: useful traces include LLM generations, tool calls, handoffs,
   guardrails, and custom events for debugging and improvement.
   https://openai.github.io/openai-agents-python/tracing/
@@ -121,8 +129,9 @@ Status: first pass implemented.
 - Support three approval modes: `on_request`, `auto`, and `reject`.
 - Surface approvals through `zenity` first, then terminal input, and fail closed
   when no interactive approval path exists.
-- Follow-up: add socket-level approval messages and edit/resume semantics if the
-  native bubble grows controls.
+- Mirror pending, approved, and rejected approval-required tool calls into the
+  native speech bubble through the existing socket `TEXT`/`STATE` protocol.
+- Follow-up: add edit/resume semantics if the native bubble grows controls.
 
 ### M2: Skills and Workflows
 
@@ -237,12 +246,12 @@ Status: first work-brief pass implemented.
 - Expose offline CLI controls:
   `--work-brief`, `--set-work-focus`, `--add-work-task`,
   `--complete-work-task`, `--add-work-blocker`, `--add-work-decision`,
-  `--add-work-link`, `--propose-work-brief`, `--context-health`, and
-  `--clear-work-brief`.
+  `--add-work-link`, `--propose-work-brief`, `--apply-work-brief-proposal`,
+  `--context-health`, and `--clear-work-brief`.
 - Expose matching agent tools: `list_work_brief`, `set_work_focus`,
   `add_work_task`, `complete_work_task`, `add_work_blocker`,
   `add_work_decision`, `add_work_link`, `propose_work_brief_update`, and
-  `context_health_check`, and `clear_work_brief`.
+  `apply_work_brief_proposal`, `context_health_check`, and `clear_work_brief`.
 - Keep work-brief mutations policy-gated as side effects while reads remain
   ordinary local reads.
 - Draft reviewed update proposals from text or recent history before applying
@@ -250,6 +259,10 @@ Status: first work-brief pass implemented.
 - Automatically write a reviewed proposal after a normal run when the turn
   contains structured work markers, while skipping plain Q&A to avoid noisy
   artifacts.
+- Store a structured proposal JSON sidecar and apply it only through an explicit
+  CLI/tool action, preserving the human-in-the-loop review boundary.
+- Reject stale proposal applies when the work brief changed after proposal
+  creation, with an explicit force flag for intentional overrides.
 - Add deterministic context health checks for missing focus, too many open
   tasks, open blockers, stale context, and scratchpad/history capacity.
 - Inject context-health warnings into the run prompt only when issues are

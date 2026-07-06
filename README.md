@@ -180,11 +180,13 @@ or store it in `~/.roamer/config.json`:
   "eval_fixtures_path": "~/.roamer/eval_fixtures.jsonl",
   "harness_handoff_path": "~/.roamer/harness_handoff.md",
   "work_brief_proposal_path": "~/.roamer/work_brief_proposal.md",
+  "work_brief_proposal_json_path": "~/.roamer/work_brief_proposal.json",
   "work_brief_auto_proposal_enabled": true,
   "context_health_in_prompt": true,
   "harness_context_enabled": true,
   "tool_approval_mode": "on_request",
   "tool_approval_timeout_seconds": 120,
+  "approval_bubble_updates": true,
   "network_read_approval_required": false,
   "external_tool_policies": {},
   "mcp_servers": {},
@@ -216,6 +218,8 @@ Harness settings add observability and context control:
 - `harness_handoff_path` stores a Markdown handoff generated from recent
   trace, feedback, and fixture evidence.
 - `work_brief_proposal_path` stores reviewed work-brief update proposals.
+- `work_brief_proposal_json_path` stores the structured sidecar used by
+  `--apply-work-brief-proposal`.
 - `work_brief_auto_proposal_enabled` writes a reviewed proposal after a run
   only when the query or response contains structured work markers such as
   `task:`, `blocker:`, `decision:`, `link:`, or Markdown task boxes.
@@ -235,6 +239,9 @@ Harness settings add observability and context control:
   - `auto`: approve policy-gated tool calls automatically. Use only in trusted
     environments.
   - `reject`: fail closed without prompting.
+- `approval_bubble_updates` mirrors pending, approved, and rejected tool
+  approvals into the Roamer speech bubble while the real approval decision still
+  happens through `zenity`, terminal input, or config.
 - `network_read_approval_required` makes web search/page-read tools require
   approval too. By default, ordinary network reads are allowed, while local or
   internal URLs still require approval.
@@ -320,6 +327,8 @@ python3 agent/agent.py --add-work-link roadmap docs/harness-roadmap.md
 python3 agent/agent.py --propose-work-brief "focus: Ship work brief proposal
 task: Add CLI smoke coverage
 decision: Keep proposal review-only"
+python3 agent/agent.py --apply-work-brief-proposal
+python3 agent/agent.py --apply-work-brief-proposal --force-work-brief-proposal
 python3 agent/agent.py --context-health
 python3 agent/agent.py --clear-work-brief
 python3 agent/agent.py --trace-report ~/.roamer/traces/20260706-120000-1234.jsonl
@@ -355,6 +364,12 @@ from text or recent history without applying them; the output includes the
 commands to apply after inspection.
 When `work_brief_auto_proposal_enabled` is true, Roamer also writes that
 proposal after a normal query if structured work markers appear in the turn.
+`apply_work_brief_proposal` and `--apply-work-brief-proposal` apply the
+structured JSON sidecar only when explicitly invoked, preserving the
+review-before-apply boundary. Proposal applies are rejected if the current
+brief changed after the proposal was created; rerun the proposal or pass
+`--force-work-brief-proposal` when intentionally applying an older reviewed
+sidecar.
 `context_health_check` and `--context-health` report missing focus, too many
 open tasks, blockers, stale context, and full scratchpads before those issues
 quietly degrade future answers.
@@ -480,7 +495,9 @@ harness lives in `docs/harness-roadmap.md`.
 - The agent now evaluates every tool call through a central policy before
   execution. Side-effecting tools, sensitive reads, risky shell commands,
   sensitive file reads, local/internal page reads, and unknown tools require
-  approval or fail closed depending on `tool_approval_mode`.
+  approval or fail closed depending on `tool_approval_mode`. Approval-required
+  calls are also mirrored into the speech bubble so the desktop companion shows
+  when the loop is paused for human review.
 - External/MCP-style tool metadata can be registered with
   `external_tool_policies`, and configured stdio MCP servers can be inspected
   through `list_mcp_tools` and invoked through policy-gated `call_mcp_tool`.

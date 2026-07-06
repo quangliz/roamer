@@ -13,6 +13,7 @@ from agent.harness import (
     build_harness_context,
     discover_skills,
     evaluate_tool_call,
+    format_tool_approval_bubble,
     get_tool_policy,
     request_tool_approval,
     skill_metadata_for_path,
@@ -29,6 +30,7 @@ def main():
         config = dict(DEFAULT_CONFIG)
         config["trace_dir"] = trace_dir
         settings = HarnessSettings.from_config(config)
+        assert settings.approval_bubble_updates is True
 
         tracer = RunTracer(settings)
         tracer.emit("test_event", ok=True)
@@ -68,6 +70,19 @@ def main():
         assert decision("clear_work_brief", {}, settings).requires_approval
         assert not decision("propose_work_brief_update", {"source_text": "task: Run tests"}, settings).requires_approval
         assert not decision("context_health_check", {}, settings).requires_approval
+        assert decision("apply_work_brief_proposal", {"proposal_json_path": ""}, settings).requires_approval
+        write_decision = decision("write_file", {"path": "note.txt", "content": "hi"}, settings)
+        pending_bubble = format_tool_approval_bubble(write_decision, "pending")
+        assert "Tool approval needed" in pending_bubble
+        assert "Tool: write_file" in pending_bubble
+        assert "Risk: side_effect" in pending_bubble
+        approved_bubble = format_tool_approval_bubble(write_decision, "approved", source="auto_approved_by_config")
+        assert "Tool approved" in approved_bubble
+        assert "Source: auto_approved_by_config" in approved_bubble
+
+        quiet_config = dict(config)
+        quiet_config["approval_bubble_updates"] = False
+        assert HarnessSettings.from_config(quiet_config).approval_bubble_updates is False
 
         assert not decision("web_search", {"query": "agent harness"}, settings).requires_approval
         assert not decision("read_web_page", {"url": "https://example.com"}, settings).requires_approval

@@ -16,6 +16,7 @@ from harness import (
     RunTracer,
     build_harness_context,
     evaluate_tool_call,
+    format_tool_approval_bubble,
     preview_text,
     request_tool_approval,
     skill_metadata_for_path,
@@ -23,6 +24,7 @@ from harness import (
 )
 from context_state import (
     add_work_item,
+    apply_work_brief_proposal,
     append_history_summary,
     clear_work_brief,
     clear_working_notes,
@@ -32,10 +34,12 @@ from context_state import (
     format_work_brief,
     format_work_brief_proposal,
     format_working_notes,
+    load_work_brief_proposal,
     propose_work_brief_updates,
     set_work_focus,
     update_work_item,
     work_brief_proposal_has_updates,
+    write_work_brief_proposal_files,
 )
 from trace_eval import (
     append_trace_feedback,
@@ -135,6 +139,23 @@ def send_roamer_text(text: str):
 def send_roamer_text_and_state(text: str, state: str):
     hex_text = text.encode("utf-8").hex()
     send_roamer_lines([f"TEXT {hex_text}", f"STATE {state}"])
+
+def maybe_send_approval_bubble(decision, status: str, source: str = "", settings=None, tracer=None):
+    if not getattr(settings, "approval_bubble_updates", True):
+        return
+    if not getattr(decision, "requires_approval", False):
+        return
+    text = format_tool_approval_bubble(decision, status, source=source)
+    display_text = markdown_to_display_text(text)
+    send_roamer_text_and_state(display_text, "looping")
+    if tracer is not None:
+        tracer.emit(
+            "approval_bubble_update",
+            name=decision.tool_name,
+            status=status,
+            source=source,
+            chars=len(display_text),
+        )
 
 HISTORY_PATH = os.path.expanduser("~/.roamer/history.json")
 
@@ -278,17 +299,22 @@ def maybe_write_turn_work_brief_proposal(config: dict, query: str, final_respons
             tracer.emit("work_brief_proposal_skipped", reason="no_structured_updates")
         return ""
 
-    output_path = os.path.expanduser(config.get("work_brief_proposal_path", "~/.roamer/work_brief_proposal.md"))
-    output_dir = os.path.dirname(output_path)
-    if output_dir:
-        os.makedirs(output_dir, exist_ok=True)
-    proposal = format_work_brief_proposal(source_text, current_brief=current_brief, infer_focus=False)
-    with open(output_path, "w", encoding="utf-8") as f:
-        f.write(proposal)
-        f.write("\n")
+    output_path = config.get("work_brief_proposal_path", "~/.roamer/work_brief_proposal.md")
+    json_output_path = config.get("work_brief_proposal_json_path", "~/.roamer/work_brief_proposal.json")
+    result = write_work_brief_proposal_files(
+        output_path,
+        json_output_path,
+        source_text,
+        current_brief=current_brief,
+        infer_focus=False,
+    )
     if tracer:
-        tracer.emit("work_brief_proposal_written", path=output_path, chars=len(proposal))
-    return output_path
+        tracer.emit(
+            "work_brief_proposal_written",
+            path=result["markdown_path"],
+            json_path=result["json_path"],
+        )
+    return result["markdown_path"]
 
 def strip_inline_markdown(text: str) -> str:
     text = re.sub(r"`([^`]+)`", r"\1", text)
@@ -701,6 +727,12 @@ def run_agent(query: str):
             print(f"🐾 Tool Call: {tool_name}({tool_args})")
             policy_decision = evaluate_tool_call(tool_name, tool_call["args"], harness_settings)
             tracer.emit("tool_policy_decision", **policy_decision.as_dict())
+            maybe_send_approval_bubble(
+                policy_decision,
+                "pending",
+                settings=harness_settings,
+                tracer=tracer,
+            )
             approved, approval_source = request_tool_approval(
                 policy_decision,
                 tool_call["args"],
@@ -713,6 +745,13 @@ def run_agent(query: str):
                 source=approval_source,
             )
             if not approved:
+                maybe_send_approval_bubble(
+                    policy_decision,
+                    "rejected",
+                    source=approval_source,
+                    settings=harness_settings,
+                    tracer=tracer,
+                )
                 result_text = (
                     "Tool call rejected by Roamer's harness policy. "
                     f"Reason: {policy_decision.reason}. "
@@ -726,6 +765,14 @@ def run_agent(query: str):
                     )
                 )
                 continue
+
+            maybe_send_approval_bubble(
+                policy_decision,
+                "approved",
+                source=approval_source,
+                settings=harness_settings,
+                tracer=tracer,
+            )
 
             if tool_name == "read_file":
                 skill = skill_metadata_for_path(
@@ -918,7 +965,10 @@ if __name__ == "__main__":
     parser.add_argument("--clear-work-brief", action="store_true", help="Clear the structured short-term work brief and exit")
     parser.add_argument("--propose-work-brief", nargs="?", const="", help="Draft reviewed work-brief updates from text, or recent history when omitted")
     parser.add_argument("--proposal-output", type=str, help="Output Markdown path for --propose-work-brief")
+    parser.add_argument("--proposal-json-output", type=str, help="Output JSON sidecar path for --propose-work-brief")
     parser.add_argument("--proposal-history-limit", type=int, default=8, help="Recent history records to inspect when --propose-work-brief has no text")
+    parser.add_argument("--apply-work-brief-proposal", nargs="?", const="", help="Apply a reviewed work-brief proposal JSON sidecar and exit")
+    parser.add_argument("--force-work-brief-proposal", action="store_true", help="Apply a stale work-brief proposal even if the current brief changed")
     parser.add_argument("--context-health", action="store_true", help="Report health of short-term work context and compacted history")
     parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
     parser.add_argument("--trace-retrospective", nargs="*", help="Evaluate multiple JSONL traces, or omit paths to use recent traces")
@@ -987,20 +1037,45 @@ if __name__ == "__main__":
         source_text = args.propose_work_brief
         if not source_text:
             source_text = format_history_records_for_proposal(load_history_records(args.proposal_history_limit))
-        proposal = format_work_brief_proposal(source_text, current_brief=format_work_brief())
-        output_path = args.proposal_output
-        if output_path is None:
-            output_path = config.get("work_brief_proposal_path", "")
-        if output_path:
-            expanded_output = os.path.expanduser(output_path)
-            output_dir = os.path.dirname(expanded_output)
-            if output_dir:
-                os.makedirs(output_dir, exist_ok=True)
-            with open(expanded_output, "w", encoding="utf-8") as f:
-                f.write(proposal)
-                f.write("\n")
-            print(f"Wrote work brief proposal to {expanded_output}.")
-        print(proposal)
+        output_path = args.proposal_output or config.get("work_brief_proposal_path", "~/.roamer/work_brief_proposal.md")
+        json_output_path = (
+            args.proposal_json_output
+            or config.get("work_brief_proposal_json_path", "~/.roamer/work_brief_proposal.json")
+        )
+        result = write_work_brief_proposal_files(
+            output_path,
+            json_output_path,
+            source_text,
+            current_brief=format_work_brief(),
+            infer_focus=True,
+        )
+        if result["written"]:
+            print(f"Wrote work brief proposal to {result['markdown_path']}.")
+            print(f"Wrote work brief proposal JSON to {result['json_path']}.")
+            with open(result["markdown_path"], "r", encoding="utf-8") as f:
+                print(f.read().rstrip())
+        else:
+            print(format_work_brief_proposal(source_text, current_brief=format_work_brief()))
+    elif args.apply_work_brief_proposal is not None:
+        config = load_config()
+        proposal_path = os.path.expanduser(
+            args.apply_work_brief_proposal
+            or config.get("work_brief_proposal_json_path", "~/.roamer/work_brief_proposal.json")
+        )
+        try:
+            counts = apply_work_brief_proposal(
+                load_work_brief_proposal(proposal_path),
+                allow_stale=args.force_work_brief_proposal,
+            )
+        except Exception as e:
+            print(f"Error applying work brief proposal: {e}")
+            sys.exit(1)
+        print(
+            "Applied work brief proposal: "
+            f"focus={counts['focus']}, tasks={counts['tasks']}, blockers={counts['blockers']}, "
+            f"decisions={counts['decisions']}, links={counts['links']}, "
+            f"done_task_notes_skipped={counts['done_tasks_skipped']}."
+        )
     elif args.context_health:
         print(format_context_health_report())
     elif args.trace_report:

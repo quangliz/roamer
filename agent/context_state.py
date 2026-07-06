@@ -282,8 +282,22 @@ def work_brief_proposal_has_updates(proposal):
     )
 
 
+def work_brief_proposal_payload(source_text, current_brief=None, infer_focus=True):
+    state = load_context_state()
+    current = current_brief or format_work_brief()
+    proposal = propose_work_brief_updates(source_text, current_brief=current, infer_focus=infer_focus)
+    return {
+        "version": 1,
+        "created_at": _now(),
+        "current_state_updated_at": state.get("updated_at", ""),
+        "current_brief": current,
+        "proposal": proposal,
+    }
+
+
 def format_work_brief_proposal(source_text, current_brief=None, infer_focus=True):
-    proposal = propose_work_brief_updates(source_text, current_brief=current_brief, infer_focus=infer_focus)
+    payload = work_brief_proposal_payload(source_text, current_brief=current_brief, infer_focus=infer_focus)
+    proposal = payload["proposal"]
     lines = [
         "# Roamer Work Brief Proposal",
         "",
@@ -338,6 +352,88 @@ def format_work_brief_proposal(source_text, current_brief=None, infer_focus=True
             ]
         )
     return "\n".join(lines)
+
+
+def write_work_brief_proposal_files(markdown_path, json_path, source_text, current_brief=None, infer_focus=True):
+    payload = work_brief_proposal_payload(source_text, current_brief=current_brief, infer_focus=infer_focus)
+    if not work_brief_proposal_has_updates(payload["proposal"]):
+        return {"written": False, "markdown_path": "", "json_path": "", "payload": payload}
+
+    markdown = format_work_brief_proposal(source_text, current_brief=current_brief, infer_focus=infer_focus)
+    markdown_target = os.path.expanduser(markdown_path)
+    json_target = os.path.expanduser(json_path)
+    for target in [markdown_target, json_target]:
+        parent = os.path.dirname(target)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+    with open(markdown_target, "w", encoding="utf-8") as f:
+        f.write(markdown)
+        f.write("\n")
+    with open(json_target, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    return {
+        "written": True,
+        "markdown_path": markdown_target,
+        "json_path": json_target,
+        "payload": payload,
+    }
+
+
+def load_work_brief_proposal(path):
+    with open(os.path.expanduser(path), "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError("work brief proposal must be a JSON object")
+    proposal = data.get("proposal")
+    if not isinstance(proposal, dict):
+        raise ValueError("work brief proposal is missing a proposal object")
+    return data
+
+
+def apply_work_brief_proposal(payload, allow_stale=False):
+    proposal = payload.get("proposal", payload)
+    if not isinstance(proposal, dict):
+        raise ValueError("proposal must be a JSON object")
+    expected_brief = str(payload.get("current_brief") or proposal.get("current_brief") or "").strip()
+    if expected_brief and not allow_stale:
+        actual_brief = format_work_brief().strip()
+        if actual_brief != expected_brief:
+            raise ValueError(
+                "work brief changed since proposal was created; rerun the proposal or pass "
+                "--force-work-brief-proposal"
+            )
+
+    counts = {
+        "focus": 0,
+        "tasks": 0,
+        "blockers": 0,
+        "decisions": 0,
+        "links": 0,
+        "done_tasks_skipped": len(proposal.get("done_tasks") or []),
+    }
+    focus = str(proposal.get("focus") or "").strip()
+    if focus:
+        set_work_focus(focus)
+        counts["focus"] = 1
+    for text in proposal.get("tasks") or []:
+        if add_work_item("task", text, status="open") is not None:
+            counts["tasks"] += 1
+    for text in proposal.get("blockers") or []:
+        if add_work_item("blocker", text, status="open") is not None:
+            counts["blockers"] += 1
+    for text in proposal.get("decisions") or []:
+        if add_work_item("decision", text, status="noted") is not None:
+            counts["decisions"] += 1
+    for item in proposal.get("links") or []:
+        if isinstance(item, dict):
+            label = str(item.get("label") or "reference").strip() or "reference"
+            target = str(item.get("target") or "").strip()
+        else:
+            label, target = _parse_link_value(str(item))
+        if target and add_work_item("link", f"{label}: {target}", status="noted") is not None:
+            counts["links"] += 1
+    return counts
 
 
 def _parse_iso_datetime(value):

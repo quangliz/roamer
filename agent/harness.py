@@ -26,6 +26,7 @@ DEFAULT_TOOL_RESULT_MAX_CHARS = 8_000
 DEFAULT_TRACE_PREVIEW_CHARS = 1_000
 DEFAULT_TOOL_APPROVAL_MODE = "on_request"
 DEFAULT_TOOL_APPROVAL_TIMEOUT_SECONDS = 120
+DEFAULT_APPROVAL_BUBBLE_UPDATES = True
 DEFAULT_SKILL_METADATA_MAX_BYTES = 8_000
 DEFAULT_SKILL_DIRS = [
     os.path.join(AGENT_DIR, "skills"),
@@ -65,6 +66,7 @@ TOOL_POLICY = {
     "clear_work_brief": ("side_effect", "clears the structured Roamer work brief"),
     "propose_work_brief_update": ("read", "drafts reviewed work-brief updates without applying them"),
     "context_health_check": ("read", "checks short-term work context health without changing it"),
+    "apply_work_brief_proposal": ("side_effect", "applies a reviewed work-brief proposal to short-term context"),
     "list_mcp_tools": ("read", "lists tools exposed by configured MCP servers"),
     "call_mcp_tool": ("variable", "invokes a configured MCP tool; approval depends on server and tool policy"),
     "capture_and_analyze_screen": ("sensitive_read", "captures the visible desktop"),
@@ -267,6 +269,7 @@ class HarnessSettings:
     trace_preview_chars: int = DEFAULT_TRACE_PREVIEW_CHARS
     tool_approval_mode: str = DEFAULT_TOOL_APPROVAL_MODE
     tool_approval_timeout_seconds: int = DEFAULT_TOOL_APPROVAL_TIMEOUT_SECONDS
+    approval_bubble_updates: bool = DEFAULT_APPROVAL_BUBBLE_UPDATES
     network_read_approval_required: bool = False
     skills_enabled: bool = True
     skill_dirs: list[str] = field(default_factory=lambda: list(DEFAULT_SKILL_DIRS))
@@ -306,6 +309,11 @@ class HarnessSettings:
                 config,
                 "tool_approval_timeout_seconds",
                 DEFAULT_TOOL_APPROVAL_TIMEOUT_SECONDS,
+            ),
+            approval_bubble_updates=_config_bool(
+                config,
+                "approval_bubble_updates",
+                DEFAULT_APPROVAL_BUBBLE_UPDATES,
             ),
             network_read_approval_required=_config_bool(
                 config,
@@ -759,6 +767,34 @@ def _approval_message(decision: ToolPolicyDecision, tool_args: Any, settings: Ha
         f"Arguments:\n{args_preview}\n\n"
         "Approve this tool call?"
     )
+
+
+def format_tool_approval_bubble(decision: ToolPolicyDecision, status: str, source: str = "") -> str:
+    status = str(status or "").strip().lower()
+    source = str(source or "").strip()
+    if status == "pending":
+        title = "Tool approval needed"
+        detail = "Check the approval dialog or terminal before I continue."
+    elif status == "approved":
+        title = "Tool approved"
+        detail = f"Running {decision.tool_name} now."
+    elif status == "rejected":
+        title = "Tool rejected"
+        detail = "I will look for a safer read-only path or ask again with more context."
+    else:
+        title = "Tool approval update"
+        detail = "Approval state changed."
+
+    lines = [
+        title,
+        f"Tool: {decision.tool_name}",
+        f"Risk: {decision.risk}",
+        f"Reason: {decision.reason}",
+        detail,
+    ]
+    if source:
+        lines.append(f"Source: {source}")
+    return "\n".join(lines)
 
 
 def request_tool_approval(decision: ToolPolicyDecision, tool_args: Any, settings: HarnessSettings) -> tuple[bool, str]:
