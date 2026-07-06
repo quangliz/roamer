@@ -40,10 +40,8 @@ pub fn roamer_update(r: &mut Roamer, screen_width: i32) {
     match r.state {
         RoamerState::Walking => update_walking(r, screen_width),
         RoamerState::Idle => update_idle(r),
-        RoamerState::Looking => update_looking(r),
         RoamerState::Jumping => update_jumping(r),
         RoamerState::Sleeping => update_sleeping(r),
-        RoamerState::Sitting => update_sitting(r),
         RoamerState::Thinking => update_thinking(r),
         RoamerState::Looping => update_looping(r),
         RoamerState::Streaming => update_streaming(r),
@@ -80,17 +78,6 @@ fn update_idle(r: &mut Roamer) {
     }
 }
 
-fn update_looking(r: &mut Roamer) {
-    r.state_timer += 1;
-    if r.state_timer == r.state_duration / 3 || r.state_timer == (r.state_duration * 2) / 3 {
-        r.direction *= -1;
-    }
-    if r.state_timer > r.state_duration {
-        r.state = RoamerState::Walking;
-        r.state_timer = 0;
-    }
-}
-
 fn update_jumping(r: &mut Roamer) {
     r.jump_vy += 0.5;
     r.jump_y += r.jump_vy;
@@ -107,14 +94,6 @@ fn update_sleeping(r: &mut Roamer) {
     if r.tick % 30 == 0 {
         r.sleep_z_frame = (r.sleep_z_frame + 1) % 3;
     }
-    if r.state_timer > r.state_duration {
-        r.state = RoamerState::Walking;
-        r.state_timer = 0;
-    }
-}
-
-fn update_sitting(r: &mut Roamer) {
-    r.state_timer += 1;
     if r.state_timer > r.state_duration {
         r.state = RoamerState::Walking;
         r.state_timer = 0;

@@ -7,7 +7,7 @@ PREFIX   ?= /usr/local
 BIN       = roamer
 RUST_SRCS = $(shell find src -type f -name '*.rs' 2>/dev/null)
 
-.PHONY: all clean install uninstall install-deps test smoke
+.PHONY: all clean install uninstall install-deps test smoke compile-mascots
 
 all: $(BIN)
 
@@ -41,6 +41,14 @@ test: all
 
 smoke: all
 	./scripts/smoke.sh
+
+compile-mascots:
+	python3 scripts/compile_animated_svg.py \
+		assets/pets/clawd-crab-walking.svg \
+		assets/pets/clawd-idle-living.svg \
+		assets/pets/clawd-happy.svg \
+		assets/pets/clawd-sleeping.svg \
+		assets/pets/clawd-working-thinking.svg
 
 INSTALL_DIR ?= $(HOME)/.roamer
 

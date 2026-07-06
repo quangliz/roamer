@@ -1,8 +1,8 @@
 # Roamer
 
 Roamer is a lightweight Linux desktop companion. The native Rust process draws a
-transparent, always-on-top pixel-art character that walks along the bottom of
-the screen, reacts to pointer hover, and exposes a small Unix socket protocol.
+transparent, always-on-top SVG character that walks along the bottom of the
+screen, reacts to pointer hover, and exposes a small Unix socket protocol.
 The optional Python agent layer, called Clawd in the default prompt/UI, collects
 a user query and uses OpenAI/LangChain tools to answer, run local actions, update
 the roamer animation state, and show short speech bubbles.
@@ -13,8 +13,7 @@ UTF-8 speech text layout.
 
 ## Features
 
-- SVG-first desktop pet rendered from `assets/pets/*.svg` through Cairo/librsvg.
-- Pixel-art mascot frames kept as a fallback if an SVG asset cannot be loaded.
+- SVG desktop pet rendered from `assets/pets/*.svg` through Cairo/librsvg.
 - UTF-8 speech bubble rendering through Pango/Cairo.
 - Transparent, borderless, sticky X11 dock-style window.
 - Input shape follows the character, so only the sprite area receives hover
@@ -50,7 +49,7 @@ UTF-8 speech text layout.
 |   |-- state/            # Movement and animation state transitions
 |   |-- drawing/          # Cairo/Pango rendering and speech bubble
 |   |-- daemon/           # PID files, signals, daemon fork
-|   `-- mascot/           # Pixel-art frames, SVG assets, and palette
+|   `-- mascot/           # SVG asset loading plus archived frame data
 |-- assets/pets/          # Asset-backed Clawd emotes
 |-- src_c/                # Archived C implementation/reference
 `-- agent/
@@ -545,6 +544,8 @@ STATE looping
 STATE streaming
 STATE done
 STATE idle
+STATE walking
+STATE rest
 EMOTE happy
 EMOTE working-typing 120
 EMOTE clear
@@ -557,7 +558,9 @@ State meanings:
 - `looping`: show a loading loop while tools run.
 - `streaming`: show the typing animation while model text is streaming.
 - `done`: show the happy completion pose briefly, then return to walking.
-- `idle`: return to walking.
+- `idle`: compatibility alias for resuming normal roaming.
+- `walking`: resume roaming.
+- `rest`: play the idle animation briefly, then resume roaming.
 - `EMOTE`: show an SVG emote from `assets/pets`. Names may be slugs like
   `happy`, full filenames like `clawd-happy.svg`, or `clear`. The optional
   second argument is a frame count at 20 FPS; without it the emote remains
@@ -575,7 +578,13 @@ Useful validation commands:
 ```bash
 make
 make test
+make compile-mascots
 ```
+
+`make compile-mascots` regenerates static SVG frame sets under
+`assets/pets/generated/` from the animated source SVGs. The native renderer
+loads those generated frames first and falls back to Rust materialization only
+when a generated frame set is unavailable.
 
 Keep native changes focused in `src/`. Important behavior boundaries:
 
@@ -653,6 +662,8 @@ python3 scripts/roamerctl.py emotes
 python3 scripts/roamerctl.py emote happy --seconds 3
 python3 scripts/roamerctl.py text "hello from the harness"
 python3 scripts/roamerctl.py state done
+python3 scripts/roamerctl.py state walking
+python3 scripts/roamerctl.py state rest
 ```
 
 Current maintenance notes:

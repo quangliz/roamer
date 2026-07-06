@@ -5,6 +5,7 @@ use x11::xlib;
 pub const SHAPE_INPUT: i32 = 2;
 pub const SHAPE_SET: i32 = 0;
 pub const UNSORTED: i32 = 0;
+const ALPHA_THRESHOLD: u8 = 12;
 
 #[link(name = "Xext")]
 unsafe extern "C" {
@@ -33,32 +34,25 @@ pub unsafe fn update_input_shape(
     win: xlib::Window,
     r: &Roamer,
     speech: &SpeechLayout,
+    surface: &cairo::ImageSurface,
 ) {
-    let mut rects = [xlib::XRectangle {
-        x: 0,
-        y: 0,
-        width: 0,
-        height: 0,
-    }; 3];
-    let mut rect_count = 1;
-
-    rects[0].x = r.x as i16;
-    rects[0].y = (r.y + r.jump_y) as i16;
-    rects[0].width = CHAR_W as u16;
-    rects[0].height = CHAR_H as u16;
+    let mut rects = mascot_alpha_rects(surface, r);
 
     if speech.active {
-        rects[rect_count].x = speech.close_x as i16;
-        rects[rect_count].y = speech.close_y as i16;
-        rects[rect_count].width = speech.close_w as u16;
-        rects[rect_count].height = speech.close_h as u16;
-        rect_count += 1;
-
-        rects[rect_count].x = speech.continue_x as i16;
-        rects[rect_count].y = speech.continue_y as i16;
-        rects[rect_count].width = speech.continue_w as u16;
-        rects[rect_count].height = speech.continue_h as u16;
-        rect_count += 1;
+        push_rect(
+            &mut rects,
+            speech.close_x,
+            speech.close_y,
+            speech.close_w,
+            speech.close_h,
+        );
+        push_rect(
+            &mut rects,
+            speech.continue_x,
+            speech.continue_y,
+            speech.continue_w,
+            speech.continue_h,
+        );
     }
 
     // Call FFI X11 Shape combine
@@ -70,9 +64,115 @@ pub unsafe fn update_input_shape(
             0,
             0,
             rects.as_mut_ptr(),
-            rect_count as i32,
+            rects.len() as i32,
             SHAPE_SET,
             UNSORTED,
         );
+    }
+}
+
+fn mascot_alpha_rects(surface: &cairo::ImageSurface, r: &Roamer) -> Vec<xlib::XRectangle> {
+    let x0 = r.x.round().max(0.0) as i32;
+    let y0 = (r.y + r.jump_y).round().max(0.0) as i32;
+    let x1 = (x0 + CHAR_W).min(surface.width());
+    let y1 = (y0 + CHAR_H).min(surface.height());
+    if x0 >= x1 || y0 >= y1 {
+        return Vec::new();
+    }
+
+    let stride = surface.stride() as usize;
+    let mut rects = Vec::new();
+    let _ = surface.with_data(|data| {
+        for y in y0..y1 {
+            let mut run_start: Option<i32> = None;
+            for x in x0..x1 {
+                let alpha = pixel_alpha(data, stride, x, y);
+                if alpha > ALPHA_THRESHOLD {
+                    if run_start.is_none() {
+                        run_start = Some(x);
+                    }
+                } else if let Some(start) = run_start.take() {
+                    push_pixel_run(&mut rects, start, y, x - start);
+                }
+            }
+            if let Some(start) = run_start {
+                push_pixel_run(&mut rects, start, y, x1 - start);
+            }
+        }
+    });
+    rects
+}
+
+fn pixel_alpha(data: &[u8], stride: usize, x: i32, y: i32) -> u8 {
+    let offset = y as usize * stride + x as usize * 4;
+    let Some(bytes) = data.get(offset..offset + 4) else {
+        return 0;
+    };
+    (u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) >> 24) as u8
+}
+
+fn push_pixel_run(rects: &mut Vec<xlib::XRectangle>, x: i32, y: i32, width: i32) {
+    if width <= 0 {
+        return;
+    }
+
+    if let Some(last) = rects.last_mut()
+        && last.x == x as i16
+        && last.width == width as u16
+        && last.y as i32 + last.height as i32 == y
+        && last.height < u16::MAX
+    {
+        last.height += 1;
+        return;
+    }
+
+    rects.push(xlib::XRectangle {
+        x: x as i16,
+        y: y as i16,
+        width: width as u16,
+        height: 1,
+    });
+}
+
+fn push_rect(rects: &mut Vec<xlib::XRectangle>, x: f64, y: f64, w: f64, h: f64) {
+    if w <= 0.0 || h <= 0.0 {
+        return;
+    }
+    rects.push(xlib::XRectangle {
+        x: x.round() as i16,
+        y: y.round() as i16,
+        width: w.round() as u16,
+        height: h.round() as u16,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mascot_alpha_rects, pixel_alpha};
+    use crate::state::Roamer;
+
+    #[test]
+    fn extracts_visible_alpha_runs_inside_mascot_bounds() {
+        let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 160, 160).unwrap();
+        {
+            let cr = cairo::Context::new(&surface).unwrap();
+            cr.set_source_rgba(1.0, 1.0, 1.0, 1.0);
+            cr.rectangle(20.0, 30.0, 4.0, 2.0);
+            let _ = cr.fill();
+        }
+
+        let mut r = Roamer::new(0.0);
+        r.x = 0.0;
+        r.y = 0.0;
+        let rects = mascot_alpha_rects(&surface, &r);
+        assert_eq!(rects.len(), 1);
+        assert_eq!(rects[0].x, 20);
+        assert_eq!(rects[0].y, 30);
+        assert_eq!(rects[0].width, 4);
+        assert_eq!(rects[0].height, 2);
+
+        let stride = surface.stride() as usize;
+        let data = surface.data().unwrap();
+        assert_eq!(pixel_alpha(&data, stride, 20, 30), 255);
     }
 }

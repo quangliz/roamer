@@ -49,18 +49,18 @@ pub fn window_run(w: &mut X11Window, r: &mut Roamer) {
             &mut speech,
         );
 
-        // 4. Update Window Shape Input Region (Click-through)
-        unsafe {
-            input::update_input_shape(w.dpy, w.win, r, &speech);
-        }
-
-        // 5. Draw Frame to Back Buffer
+        // 4. Draw Frame to Back Buffer
         w.back_cr.set_operator(cairo::Operator::Source);
         w.back_cr.set_source_rgba(0.0, 0.0, 0.0, 0.0);
         let _ = w.back_cr.paint();
         w.back_cr.set_operator(cairo::Operator::Over);
 
         crate::drawing::canvas::roamer_draw(&w.back_cr, r, w.screen_width);
+
+        // 5. Update Window Shape Input Region from visible pixels (Click-through)
+        unsafe {
+            input::update_input_shape(w.dpy, w.win, r, &speech, &w.back_surface);
+        }
 
         // 6. Blit Back Buffer to Front Window
         w.cr.set_operator(cairo::Operator::Source);

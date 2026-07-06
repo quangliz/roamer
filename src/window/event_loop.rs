@@ -13,9 +13,7 @@ fn can_open_prompt(state: RoamerState) -> bool {
         state,
         RoamerState::Walking
             | RoamerState::Idle
-            | RoamerState::Looking
             | RoamerState::Sleeping
-            | RoamerState::Sitting
             | RoamerState::Hover
             | RoamerState::Done
     )
@@ -51,8 +49,6 @@ pub unsafe fn drain_x_events(
                     CHAR_H as f64,
                 ) && (r.state == RoamerState::Walking
                     || r.state == RoamerState::Idle
-                    || r.state == RoamerState::Looking
-                    || r.state == RoamerState::Sitting
                     || r.state == RoamerState::Sleeping)
                 {
                     roamer_set_agent_state(r, RoamerState::Hover);

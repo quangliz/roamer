@@ -8,7 +8,7 @@ import sys
 
 
 DEFAULT_SOCKET = os.path.expanduser("~/.roamer/roamer.sock")
-VALID_STATES = ("thinking", "looping", "streaming", "done", "idle")
+VALID_STATES = ("thinking", "looping", "streaming", "done", "idle", "walking", "rest")
 TARGET_FPS = 20
 
 

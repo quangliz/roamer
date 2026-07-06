@@ -27,8 +27,10 @@ The Makefile builds the Rust crate with Cargo. `src_c/` and the top-level
 - `src/state/`: movement, timers, animation state transitions.
 - `src/drawing/`: Cairo/Pango rendering, overlays, speech bubble layout.
 - `src/daemon/`: PID files, signal handling, daemon fork.
-- `src/mascot/frames.rs`: generated-style pixel-art frame data; avoid noisy
-  formatting-only rewrites.
+- `src/mascot/assets.rs`: SVG/librsvg asset loading, generated animated frame
+  lookup, input-scale normalization, and static shadow cleanup.
+- `scripts/compile_animated_svg.py`: compiles the supported animated-SVG subset
+  into `assets/pets/generated/<slug>/` frame sets used by the native renderer.
 - `agent/config.py`: runtime config paths and defaults under `~/.roamer`.
 - `agent/agent.py`: LangGraph/OpenAI flow and roamer socket notifications.
 - `agent/tools.py`: local tools exposed to the AI agent. Treat edits here as

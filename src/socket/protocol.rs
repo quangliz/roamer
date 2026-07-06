@@ -22,7 +22,9 @@ pub fn parse_command(line: &str) -> Option<SocketCommand> {
             "looping" => RoamerState::Looping,
             "streaming" => RoamerState::Streaming,
             "done" => RoamerState::Done,
-            "idle" => RoamerState::Walking, // C code maps idle to walking
+            "idle" => RoamerState::Walking,
+            "rest" => RoamerState::Idle,
+            "walking" => RoamerState::Walking,
             _ => return None,
         };
         Some(SocketCommand::State(state))
@@ -112,6 +114,14 @@ mod tests {
         );
         assert_eq!(
             parse_command("STATE idle"),
+            Some(SocketCommand::State(RoamerState::Walking))
+        );
+        assert_eq!(
+            parse_command("STATE rest"),
+            Some(SocketCommand::State(RoamerState::Idle))
+        );
+        assert_eq!(
+            parse_command("STATE walking"),
             Some(SocketCommand::State(RoamerState::Walking))
         );
         assert_eq!(parse_command("STATE unknown"), None);
