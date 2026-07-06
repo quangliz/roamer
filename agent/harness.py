@@ -55,6 +55,8 @@ TOOL_POLICY = {
     "list_working_notes": ("read", "reads short-term Roamer working notes"),
     "add_working_note": ("side_effect", "adds a short-term Roamer working note"),
     "clear_working_notes": ("side_effect", "clears short-term Roamer working notes"),
+    "list_mcp_tools": ("read", "lists tools exposed by configured MCP servers"),
+    "call_mcp_tool": ("variable", "invokes a configured MCP tool; approval depends on server and tool policy"),
     "capture_and_analyze_screen": ("sensitive_read", "captures the visible desktop"),
     "get_system_info": ("read", "reads local system utilization"),
     "web_search": ("network_read", "searches the web"),
@@ -222,6 +224,11 @@ def _config_tool_policies(config: dict) -> dict[str, tuple[str, str]]:
     return policies
 
 
+def _config_dict(config: dict, key: str) -> dict[str, Any]:
+    value = config.get(key, {})
+    return value if isinstance(value, dict) else {}
+
+
 def _utc_now() -> str:
     return _dt.datetime.now(_dt.UTC).isoformat(timespec="milliseconds")
 
@@ -255,6 +262,7 @@ class HarnessSettings:
     skill_dirs: list[str] = field(default_factory=lambda: list(DEFAULT_SKILL_DIRS))
     skill_metadata_max_bytes: int = DEFAULT_SKILL_METADATA_MAX_BYTES
     external_tool_policies: dict[str, tuple[str, str]] = field(default_factory=dict)
+    mcp_servers: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_config(cls, config: dict) -> "HarnessSettings":
@@ -305,6 +313,7 @@ class HarnessSettings:
                 DEFAULT_SKILL_METADATA_MAX_BYTES,
             ),
             external_tool_policies=_config_tool_policies(config),
+            mcp_servers=_config_dict(config, "mcp_servers"),
         )
 
 
@@ -487,6 +496,17 @@ def discover_skills(settings: HarnessSettings) -> list[SkillMetadata]:
     return skills
 
 
+def skill_metadata_for_path(settings: HarnessSettings, path: str) -> SkillMetadata | None:
+    try:
+        target = str(Path(os.path.expanduser(path)).resolve())
+    except Exception:
+        return None
+    for skill in discover_skills(settings):
+        if skill.path == target:
+            return skill
+    return None
+
+
 def _skill_summary(settings: HarnessSettings) -> str:
     skills = discover_skills(settings)
     if not skills:
@@ -540,6 +560,18 @@ def _tool_policy_summary(settings: HarnessSettings) -> str:
         lines.append(
             "External tool policies came from config. Treat unavailable external tools as unavailable until they are bound by the runtime."
         )
+    if settings.mcp_servers:
+        enabled = [
+            name
+            for name, server in settings.mcp_servers.items()
+            if isinstance(server, dict) and server.get("enabled", True) is not False
+        ]
+        if enabled:
+            lines.append(
+                "Configured MCP servers: "
+                + ", ".join(sorted(str(name) for name in enabled))
+                + ". Use list_mcp_tools before call_mcp_tool; do not invent MCP tool names."
+            )
     return "\n".join(lines)
 
 
@@ -619,6 +651,41 @@ def _url_needs_approval(url: str) -> tuple[bool, str]:
     return False, "public web read"
 
 
+def _mcp_tool_policy_decision(tool_args: dict[str, Any], settings: HarnessSettings) -> ToolPolicyDecision:
+    server_name = str(tool_args.get("server_name", "")).strip()
+    mcp_tool_name = str(tool_args.get("tool_name", "")).strip()
+    policy_key = f"mcp.{server_name}.{mcp_tool_name}"
+    risk, description = settings.external_tool_policies.get(
+        policy_key,
+        ("variable", "MCP tool has no explicit external_tool_policies entry"),
+    )
+    server = settings.mcp_servers.get(server_name, {}) if isinstance(settings.mcp_servers, dict) else {}
+    if not isinstance(server, dict) or not server:
+        return ToolPolicyDecision("call_mcp_tool", "unknown", True, f"MCP server is not configured: {server_name or 'missing'}")
+    if server.get("enabled", True) is False:
+        return ToolPolicyDecision("call_mcp_tool", "unknown", True, f"MCP server is disabled: {server_name}")
+
+    enabled_tools = server.get("enabled_tools", [])
+    disabled_tools = server.get("disabled_tools", [])
+    if isinstance(enabled_tools, list) and enabled_tools and mcp_tool_name not in [str(item) for item in enabled_tools]:
+        return ToolPolicyDecision("call_mcp_tool", risk, True, f"MCP tool is not in enabled_tools: {mcp_tool_name}")
+    if isinstance(disabled_tools, list) and mcp_tool_name in [str(item) for item in disabled_tools]:
+        return ToolPolicyDecision("call_mcp_tool", risk, True, f"MCP tool is in disabled_tools: {mcp_tool_name}")
+
+    mode = str(server.get("default_tools_approval_mode", "prompt")).strip().lower()
+    tool_overrides = server.get("tools", {})
+    if isinstance(tool_overrides, dict):
+        override = tool_overrides.get(mcp_tool_name, {})
+        if isinstance(override, dict):
+            mode = str(override.get("approval_mode", mode)).strip().lower()
+
+    if mode in {"approve", "auto", "always"} and risk in {"read", "network_read"}:
+        return ToolPolicyDecision("call_mcp_tool", risk, False, f"MCP tool approved by config: {policy_key}")
+    if mode in {"approve", "auto", "always"}:
+        return ToolPolicyDecision("call_mcp_tool", risk, True, f"MCP tool approval config cannot bypass risk={risk}")
+    return ToolPolicyDecision("call_mcp_tool", risk, True, f"MCP tool requires approval by config: {policy_key}")
+
+
 def evaluate_tool_call(tool_name: str, tool_args: Any, settings: HarnessSettings) -> ToolPolicyDecision:
     risk, description = get_tool_policy(settings).get(
         tool_name,
@@ -643,6 +710,9 @@ def evaluate_tool_call(tool_name: str, tool_args: Any, settings: HarnessSettings
             needs_approval or settings.network_read_approval_required,
             reason if not settings.network_read_approval_required else "network reads require approval by config",
         )
+
+    if tool_name == "call_mcp_tool":
+        return _mcp_tool_policy_decision(args, settings)
 
     if risk == "network_read":
         return ToolPolicyDecision(

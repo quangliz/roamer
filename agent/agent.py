@@ -9,13 +9,6 @@ import subprocess
 import time
 import unicodedata
 from typing import Annotated, TypedDict
-from openai import OpenAI
-
-from langgraph.errors import GraphRecursionError
-from langgraph.graph import StateGraph, END
-from langgraph.graph.message import add_messages
-from langchain_openai import ChatOpenAI
-from langchain_core.messages import ToolMessage, SystemMessage, AIMessage, HumanMessage
 
 from config import load_config, get_api_key, SOCKET_PATH
 from harness import (
@@ -25,6 +18,7 @@ from harness import (
     evaluate_tool_call,
     preview_text,
     request_tool_approval,
+    skill_metadata_for_path,
     truncate_tool_result,
 )
 from context_state import (
@@ -33,18 +27,72 @@ from context_state import (
     format_context_state_for_prompt,
     format_working_notes,
 )
-from trace_eval import evaluate_trace_events, format_trace_report, load_trace
-from tools import ALL_TOOLS, capture_and_analyze_screen
-from memory import (
-    init_db,
-    add_memory,
-    forget_memory,
-    format_memory_list,
-    list_memories,
-    query_memory,
-    should_store_memory,
+from trace_eval import (
+    discover_trace_paths,
+    evaluate_trace_events,
+    evaluate_trace_paths,
+    format_retrospective_report,
+    format_trace_report,
+    load_trace,
 )
 import socket
+
+
+def load_memory_runtime():
+    try:
+        from memory import (
+            init_db,
+            add_memory,
+            forget_memory,
+            format_memory_list,
+            list_memories,
+            query_memory,
+            should_store_memory,
+        )
+    except ModuleNotFoundError as e:
+        raise RuntimeError(
+            "Memory commands require the Python agent dependencies. "
+            "Run them with the Roamer venv or install agent/requirements.txt."
+        ) from e
+    return {
+        "init_db": init_db,
+        "add_memory": add_memory,
+        "forget_memory": forget_memory,
+        "format_memory_list": format_memory_list,
+        "list_memories": list_memories,
+        "query_memory": query_memory,
+        "should_store_memory": should_store_memory,
+    }
+
+
+def load_agent_runtime():
+    try:
+        from openai import OpenAI
+        from langgraph.errors import GraphRecursionError
+        from langgraph.graph import END, StateGraph
+        from langgraph.graph.message import add_messages
+        from langchain_openai import ChatOpenAI
+        from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+        from tools import ALL_TOOLS
+    except ModuleNotFoundError as e:
+        raise RuntimeError(
+            "Agent queries require the Python agent dependencies. "
+            "Run with ~/.roamer/venv/bin/python, venv/bin/python, or install agent/requirements.txt."
+        ) from e
+    return {
+        "OpenAI": OpenAI,
+        "GraphRecursionError": GraphRecursionError,
+        "StateGraph": StateGraph,
+        "END": END,
+        "add_messages": add_messages,
+        "ChatOpenAI": ChatOpenAI,
+        "AIMessage": AIMessage,
+        "HumanMessage": HumanMessage,
+        "SystemMessage": SystemMessage,
+        "ToolMessage": ToolMessage,
+        "ALL_TOOLS": ALL_TOOLS,
+        **load_memory_runtime(),
+    }
 
 # Send state signals to C roamer Unix socket
 def send_roamer_lines(lines: list[str]):
@@ -70,7 +118,11 @@ def send_roamer_text_and_state(text: str, state: str):
 
 HISTORY_PATH = os.path.expanduser("~/.roamer/history.json")
 
-def load_history(max_messages: int = 16) -> list:
+def load_history(max_messages: int = 16, human_message_cls=None, ai_message_cls=None) -> list:
+    if human_message_cls is None or ai_message_cls is None:
+        runtime = load_agent_runtime()
+        human_message_cls = runtime["HumanMessage"]
+        ai_message_cls = runtime["AIMessage"]
     if os.path.exists(HISTORY_PATH):
         try:
             with open(HISTORY_PATH, "r") as f:
@@ -82,26 +134,36 @@ def load_history(max_messages: int = 16) -> list:
                     if role == "human":
                         text = content_to_text(content).strip()
                         if text:
-                            messages.append(HumanMessage(content=text))
+                            messages.append(human_message_cls(content=text))
                     elif role == "ai":
                         text = content_to_text(content).strip()
                         if text and not msg.get("tool_calls"):
-                            messages.append(AIMessage(content=text))
+                            messages.append(ai_message_cls(content=text))
                 return messages[-max_messages:]
         except Exception:
             pass
     return []
 
-def save_history(messages: list, max_messages: int = 16, summary_max_entries: int = 12):
+def save_history(
+    messages: list,
+    max_messages: int = 16,
+    summary_max_entries: int = 12,
+    human_message_cls=None,
+    ai_message_cls=None,
+):
+    if human_message_cls is None or ai_message_cls is None:
+        runtime = load_agent_runtime()
+        human_message_cls = runtime["HumanMessage"]
+        ai_message_cls = runtime["AIMessage"]
     # Persist only user/assistant text. Tool-call protocol messages are valid
     # only inside one model turn and become invalid if replayed after truncation.
     data = []
     for msg in messages:
-        if isinstance(msg, HumanMessage):
+        if isinstance(msg, human_message_cls):
             text = content_to_text(msg.content).strip()
             if text:
                 data.append({"role": "human", "content": text})
-        elif isinstance(msg, AIMessage):
+        elif isinstance(msg, ai_message_cls):
             text = content_to_text(msg.content).strip()
             if text and not getattr(msg, "tool_calls", None):
                 data.append({"role": "ai", "content": text})
@@ -114,13 +176,6 @@ def save_history(messages: list, max_messages: int = 16, summary_max_entries: in
             json.dump(data, f, indent=2)
     except Exception:
         pass
-
-# Define Agent state
-class AgentState(TypedDict):
-    messages: Annotated[list, add_messages]
-
-# Create tool map for execution
-tool_map = {tool.name: tool for tool in ALL_TOOLS}
 
 def config_int(config: dict, key: str, default: int) -> int:
     try:
@@ -305,6 +360,33 @@ def markdown_to_display_text(text: str) -> str:
     return text.strip()
 
 def run_agent(query: str):
+    try:
+        runtime = load_agent_runtime()
+    except RuntimeError as e:
+        print(f"Error: {e}")
+        send_roamer_state("idle")
+        sys.exit(1)
+
+    OpenAI = runtime["OpenAI"]
+    GraphRecursionError = runtime["GraphRecursionError"]
+    StateGraph = runtime["StateGraph"]
+    END = runtime["END"]
+    add_messages = runtime["add_messages"]
+    ChatOpenAI = runtime["ChatOpenAI"]
+    AIMessage = runtime["AIMessage"]
+    HumanMessage = runtime["HumanMessage"]
+    SystemMessage = runtime["SystemMessage"]
+    ToolMessage = runtime["ToolMessage"]
+    ALL_TOOLS = runtime["ALL_TOOLS"]
+    init_db = runtime["init_db"]
+    add_memory = runtime["add_memory"]
+    query_memory = runtime["query_memory"]
+    should_store_memory = runtime["should_store_memory"]
+    tool_map = {tool.name: tool for tool in ALL_TOOLS}
+
+    class AgentState(TypedDict):
+        messages: Annotated[list, add_messages]
+
     config = load_config()
     harness_settings = HarnessSettings.from_config(config)
     tracer = RunTracer(harness_settings)
@@ -526,6 +608,19 @@ def run_agent(query: str):
                 )
                 continue
 
+            if tool_name == "read_file":
+                skill = skill_metadata_for_path(
+                    harness_settings,
+                    str(tool_call["args"].get("path", "")),
+                )
+                if skill is not None:
+                    tracer.emit(
+                        "skill_activation",
+                        name=skill.name,
+                        path=skill.path,
+                        description=skill.description,
+                    )
+
             tracer.emit("tool_call_start", name=tool_name, args=tool_call["args"])
             started = time.monotonic()
             
@@ -586,7 +681,11 @@ def run_agent(query: str):
     app = workflow.compile()
     
     # 5. Load history & Execute agent
-    history = load_history(max_messages=history_max_messages)
+    history = load_history(
+        max_messages=history_max_messages,
+        human_message_cls=HumanMessage,
+        ai_message_cls=AIMessage,
+    )
     history.append(HumanMessage(content=query))
     
     print(f"🐾 Querying agent: '{query}'")
@@ -618,6 +717,8 @@ def run_agent(query: str):
             final_state["messages"],
             max_messages=history_max_messages,
             summary_max_entries=history_summary_max_entries,
+            human_message_cls=HumanMessage,
+            ai_message_cls=AIMessage,
         )
 
     print(f"\n🐾 Response:\n{final_response}")
@@ -682,11 +783,20 @@ if __name__ == "__main__":
     parser.add_argument("--list-working-notes", action="store_true", help="List short-term working notes and exit")
     parser.add_argument("--clear-working-notes", action="store_true", help="Clear short-term working notes and exit")
     parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
+    parser.add_argument("--trace-retrospective", nargs="*", help="Evaluate multiple JSONL traces, or omit paths to use recent traces")
+    parser.add_argument("--trace-limit", type=int, default=20, help="Maximum recent traces for --trace-retrospective with no paths")
     args = parser.parse_args()
     if args.list_memories:
+        runtime = load_memory_runtime()
+        init_db = runtime["init_db"]
+        format_memory_list = runtime["format_memory_list"]
+        list_memories = runtime["list_memories"]
         init_db()
         print(format_memory_list(list_memories(limit=args.memory_limit)))
     elif args.forget_memory is not None:
+        runtime = load_memory_runtime()
+        init_db = runtime["init_db"]
+        forget_memory = runtime["forget_memory"]
         init_db()
         if forget_memory(args.forget_memory):
             print(f"Forgot memory {args.forget_memory}.")
@@ -703,7 +813,18 @@ if __name__ == "__main__":
         print(format_trace_report(args.trace_report, events, issues))
         if any(issue.severity == "error" for issue in issues):
             sys.exit(1)
+    elif args.trace_retrospective is not None:
+        config = load_config()
+        harness_settings = HarnessSettings.from_config(config)
+        paths = args.trace_retrospective or discover_trace_paths(
+            harness_settings.trace_dir,
+            limit=args.trace_limit,
+        )
+        aggregate = evaluate_trace_paths(paths)
+        print(format_retrospective_report(paths, aggregate))
+        if aggregate["failed"]:
+            sys.exit(1)
     elif args.query:
         run_agent(args.query)
     else:
-        parser.error("--query is required unless a memory or working-note command is used")
+        parser.error("--query is required unless a memory, working-note, or trace command is used")

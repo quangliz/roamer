@@ -23,6 +23,9 @@ describe a similar control plane around the model:
 - OpenAI tracing: useful traces include LLM generations, tool calls, handoffs,
   guardrails, and custom events for debugging and improvement.
   https://openai.github.io/openai-agents-python/tracing/
+- OpenAI agent improvement loop: start with real traces, add feedback/evals,
+  and use that evidence to propose targeted harness changes.
+  https://developers.openai.com/cookbook/examples/agents_sdk/agent_improvement_loop
 - Anthropic effective agents: the core building block is an augmented LLM with
   retrieval, tools, and memory; start simple and add agentic complexity only
   when it improves the task.
@@ -61,6 +64,14 @@ describe a similar control plane around the model:
 - MCP: a standard way for hosts to connect models to resources, prompts, and
   tools, with explicit user consent and control as trust principles.
   https://modelcontextprotocol.io/specification/2025-06-18
+- MCP lifecycle and transport: stdio clients launch servers as subprocesses,
+  exchange newline-delimited JSON-RPC messages, initialize first, and use
+  request timeouts to avoid hung connections.
+  https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle
+  https://modelcontextprotocol.io/specification/2025-06-18/basic/transports
+- MCP tools: clients discover tools with `tools/list` and invoke them with
+  `tools/call`; tool annotations are not trusted unless the server is trusted.
+  https://modelcontextprotocol.io/specification/2025-06-18/server/tools
 
 ## Local Baseline
 
@@ -124,6 +135,8 @@ Status: first pass implemented.
   system prompt.
 - Follow-up: add explicit skill activation traces when the model reads a skill
   file, and add optional skill resources/scripts once there is a repeated need.
+- Skill activation traces are now emitted when `read_file` opens a discovered
+  `SKILL.md` path.
 
 ### M3: Better Context and Memory Lifecycle
 
@@ -147,7 +160,7 @@ Status: first pass implemented.
 
 ### M4: Integrations Through MCP
 
-Status: first policy-registry pass implemented.
+Status: first stdio-adapter pass implemented.
 
 - Treat MCP as the preferred path for external systems such as docs, issue
   trackers, calendars, and browser automation.
@@ -159,9 +172,14 @@ Status: first policy-registry pass implemented.
   `unknown` risk classes in config.
 - Invalid external risk classes fail closed as `unknown`, preserving approval
   behavior before a full MCP client is added.
-- Follow-up: add an actual MCP client/adapter once the target integrations are
-  chosen, and bind discovered tools only after their metadata and consent model
-  are represented in the harness policy.
+- Add a minimal stdio MCP adapter that performs `initialize`,
+  `notifications/initialized`, `tools/list`, and `tools/call` with request
+  timeouts.
+- Expose configured MCP servers through `list_mcp_tools` and `call_mcp_tool`;
+  `call_mcp_tool` is policy-gated by `mcp_servers` and
+  `external_tool_policies`.
+- Follow-up: add Streamable HTTP/OAuth support and richer dynamic tool binding
+  once concrete integrations are selected.
 
 ### M5: Evaluations and Retrospectives
 
@@ -174,11 +192,15 @@ Status: first trace-eval pass implemented.
   proposes small updates to config, skills, or `AGENTS.md`.
 - Add offline trace reports through `agent/trace_eval.py` and
   `python3 agent/agent.py --trace-report <trace.jsonl>`.
+- Add offline trace retrospectives through
+  `python3 agent/agent.py --trace-retrospective [trace.jsonl ...]`.
 - Add fixture-style regression checks in `scripts/check_trace_eval.py` for loop
   exhaustion, missing final response, unsafe policy decisions, rejected tool
   execution, malformed trace JSON, and raw Markdown table separators.
-- Follow-up: add a retrospective command that aggregates many traces and turns
-  recurring issues into proposed config, skill, or project-guidance changes.
+- Retrospectives aggregate recurring issues into proposed config, skill, or
+  project-guidance follow-ups.
+- Follow-up: add human labels and model-scored evals once enough real traces
+  exist to justify a less deterministic evaluator.
 
 ## Design Principles
 

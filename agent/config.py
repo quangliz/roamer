@@ -32,6 +32,7 @@ DEFAULT_CONFIG = {
     "tool_approval_timeout_seconds": 120,
     "network_read_approval_required": False,
     "external_tool_policies": {},
+    "mcp_servers": {},
     "skills_enabled": True,
     "skill_dirs": [
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills"),

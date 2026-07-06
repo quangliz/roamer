@@ -181,6 +181,7 @@ or store it in `~/.roamer/config.json`:
   "tool_approval_timeout_seconds": 120,
   "network_read_approval_required": false,
   "external_tool_policies": {},
+  "mcp_servers": {},
   "skills_enabled": true,
   "skill_metadata_max_bytes": 8000,
   "memory_store_policy": "salient",
@@ -223,6 +224,11 @@ Harness settings add observability and context control:
   `{"mcp.docs.search": {"risk": "network_read", "description": "searches docs"}}`.
   Valid risks are `read`, `side_effect`, `network_read`, `sensitive_read`,
   `variable`, and `unknown`. Invalid or missing risks fail closed as `unknown`.
+- `mcp_servers` configures stdio MCP servers. Roamer supports `command`,
+  `args`, `env`, `cwd`, `enabled`, `enabled_tools`, `disabled_tools`,
+  `startup_timeout_sec`, `tool_timeout_sec`, `default_tools_approval_mode`,
+  and per-tool `tools.<name>.approval_mode`. Streamable HTTP and OAuth are not
+  supported yet.
 - `skills_enabled` lists reusable workflow skills in the harness context.
   Roamer loads only each skill's name, description, and `SKILL.md` path. When a
   skill matches the task, the agent can read that specific file with
@@ -283,6 +289,8 @@ python3 agent/agent.py --forget-memory 12
 python3 agent/agent.py --list-working-notes
 python3 agent/agent.py --clear-working-notes
 python3 agent/agent.py --trace-report ~/.roamer/traces/20260706-120000-1234.jsonl
+python3 agent/agent.py --trace-retrospective
+python3 agent/agent.py --trace-retrospective ~/.roamer/traces/*.jsonl
 ```
 
 The agent also has memory tools for user-approved memory actions:
@@ -300,6 +308,36 @@ Trace reports are offline harness evals. They inspect a JSONL trace for loop
 budget exhaustion, missing final responses, unsafe tool-policy decisions,
 rejected tools that still executed, and raw Markdown table separators that would
 look wrong in the speech bubble.
+
+Trace retrospectives aggregate recent traces and turn recurring failure modes
+into suggested harness follow-ups. This is intentionally local and deterministic
+for now: it helps decide whether the next change belongs in config, a skill,
+project guidance, or the core loop before adding model-scored evals.
+
+MCP stdio servers can expose external work tools such as docs, issue trackers,
+or browser automation. The agent first uses `list_mcp_tools`, then calls a
+specific tool through `call_mcp_tool`. MCP calls are policy-gated by server/tool
+config and `external_tool_policies`, for example:
+
+```json
+{
+  "mcp_servers": {
+    "docs": {
+      "command": "npx",
+      "args": ["-y", "@example/docs-mcp"],
+      "enabled": true,
+      "default_tools_approval_mode": "prompt",
+      "enabled_tools": ["search", "read"]
+    }
+  },
+  "external_tool_policies": {
+    "mcp.docs.search": {
+      "risk": "network_read",
+      "description": "searches external docs"
+    }
+  }
+}
+```
 
 When installed, `roamer-ask` uses `~/.roamer/venv/bin/python` if present.
 
@@ -365,10 +403,11 @@ harness lives in `docs/harness-roadmap.md`.
   sensitive file reads, local/internal page reads, and unknown tools require
   approval or fail closed depending on `tool_approval_mode`.
 - External/MCP-style tool metadata can be registered with
-  `external_tool_policies`, so future connector tools can share the same policy
-  summary, approval behavior, and trace events as local tools.
+  `external_tool_policies`, and configured stdio MCP servers can be inspected
+  through `list_mcp_tools` and invoked through policy-gated `call_mcp_tool`.
 - Local skills follow progressive disclosure: metadata is visible up front,
   full `SKILL.md` instructions are read only when a matching workflow is useful.
+  Skill file reads are traced as `skill_activation` events.
 - Durable memory is separate from short-term chat history. `history.json` keeps
   recent conversation turns, while sqlite-vec stores typed long-term memories
   with soft deletion and user inspection/forget controls.
@@ -377,12 +416,14 @@ harness lives in `docs/harness-roadmap.md`.
   becoming long-term memory.
 - `scripts/check_harness_policy.py` exercises the policy layer as part of
   `make test`.
+- `scripts/check_mcp_client.py` exercises the stdio MCP adapter against a fake
+  MCP server.
 - `scripts/check_context_state.py` exercises working notes and history
   compaction.
 - `scripts/check_memory_lifecycle.py` exercises memory add/list/query/forget
   behavior when sqlite-vec is available.
-- `scripts/check_trace_eval.py` exercises offline trace evaluation for common
-  harness failure modes.
+- `scripts/check_trace_eval.py` exercises offline trace evaluation and
+  retrospective aggregation for common harness failure modes.
 
 If `DISPLAY` is not set, the live X11 smoke test is skipped instead of failing.
 That keeps non-graphical validation useful while still exercising the real event

@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 
@@ -13,6 +15,30 @@ class TraceIssue:
     code: str
     message: str
     event_index: int | None = None
+
+
+ISSUE_RECOMMENDATIONS = {
+    "tool_budget_exhausted": "Review max_tool_rounds, tool prompts, and whether a narrower skill should guide the workflow.",
+    "missing_final_response": "Ensure every error or budget path returns a final user-facing response before STATE done.",
+    "unsafe_tool_without_approval": "Tighten TOOL_POLICY or external_tool_policies so risky tools require approval.",
+    "rejected_tool_executed": "Inspect approval gating before tool.invoke; rejected tools must not reach execution.",
+    "raw_markdown_table_in_bubble": "Improve markdown_to_display_text or keep stream_bubble_updates disabled for structured Markdown.",
+    "malformed_trace_json": "Check trace writer atomicity and local disk corruption before trusting this trace.",
+    "missing_run_end": "Inspect crashes, exits, and signal paths that bypass run_end tracing.",
+    "empty_trace": "Confirm tracing is enabled and RunTracer can write to trace_dir.",
+}
+
+
+def discover_trace_paths(trace_dir: str, limit: int = 20) -> list[str]:
+    root = Path(os.path.expanduser(trace_dir))
+    if not root.is_dir():
+        return []
+    paths = sorted(
+        (path for path in root.glob("*.jsonl") if path.is_file()),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    return [str(path) for path in paths[: max(1, int(limit))]]
 
 
 def load_trace(path: str) -> list[dict[str, Any]]:
@@ -193,4 +219,89 @@ def format_trace_report(path: str, events: list[dict[str, Any]], issues: list[Tr
     for issue in issues:
         location = "" if issue.event_index is None else f" @ event {issue.event_index}"
         lines.append(f"- {issue.severity.upper()} {issue.code}{location}: {issue.message}")
+    return "\n".join(lines)
+
+
+def evaluate_trace_paths(paths: list[str]) -> dict[str, Any]:
+    issue_counts: Counter[str] = Counter()
+    severity_counts: Counter[str] = Counter()
+    totals: Counter[str] = Counter()
+    trace_results = []
+
+    for path in paths:
+        events = load_trace(path)
+        issues = evaluate_trace_events(events)
+        counts = summarize_trace(events)
+        totals.update(counts)
+        for issue in issues:
+            issue_counts[issue.code] += 1
+            severity_counts[issue.severity] += 1
+        trace_results.append(
+            {
+                "path": path,
+                "issues": issues,
+                "summary": counts,
+                "passed": not issues,
+            }
+        )
+
+    return {
+        "trace_count": len(paths),
+        "passed": sum(1 for result in trace_results if result["passed"]),
+        "failed": sum(1 for result in trace_results if not result["passed"]),
+        "issue_counts": dict(issue_counts),
+        "severity_counts": dict(severity_counts),
+        "totals": dict(totals),
+        "traces": trace_results,
+    }
+
+
+def retrospective_recommendations(issue_counts: dict[str, int]) -> list[str]:
+    recommendations = []
+    for code, count in sorted(issue_counts.items(), key=lambda item: (-item[1], item[0])):
+        recommendation = ISSUE_RECOMMENDATIONS.get(
+            code,
+            "Inspect representative traces and decide whether this belongs in config, a skill, or project guidance.",
+        )
+        recommendations.append(f"- {code} ({count}): {recommendation}")
+    if not recommendations:
+        recommendations.append("- No recurring trace issues found. Keep collecting traces and convert future misses into fixtures.")
+    return recommendations
+
+
+def format_retrospective_report(paths: list[str], aggregate: dict[str, Any]) -> str:
+    lines = [
+        f"Traces analyzed: {aggregate['trace_count']}",
+        f"Passed: {aggregate['passed']}, failed: {aggregate['failed']}",
+    ]
+    totals = aggregate.get("totals", {})
+    lines.append(
+        (
+            "Events: {events}, model_calls: {model_calls}, tool_rounds: {tool_rounds}, "
+            "tool_calls: {tool_calls}, approvals: {approvals}, trace_errors: {errors}"
+        ).format(
+            events=totals.get("events", 0),
+            model_calls=totals.get("model_calls", 0),
+            tool_rounds=totals.get("tool_rounds", 0),
+            tool_calls=totals.get("tool_calls", 0),
+            approvals=totals.get("approvals", 0),
+            errors=totals.get("errors", 0),
+        )
+    )
+
+    if paths:
+        lines.append("\nTrace sample:")
+        for path in paths[:5]:
+            lines.append(f"- {path}")
+
+    issue_counts = aggregate.get("issue_counts", {})
+    if issue_counts:
+        lines.append("\nRecurring issues:")
+        for code, count in sorted(issue_counts.items(), key=lambda item: (-item[1], item[0])):
+            lines.append(f"- {code}: {count}")
+    else:
+        lines.append("\nRecurring issues: none")
+
+    lines.append("\nSuggested harness follow-ups:")
+    lines.extend(retrospective_recommendations(issue_counts))
     return "\n".join(lines)

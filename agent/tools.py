@@ -1,10 +1,13 @@
 import os
 import subprocess
 import base64
+import json
 import requests
 import re
 from langchain_core.tools import tool
+from config import load_config
 from context_state import add_working_note as add_note, clear_working_notes as clear_notes, format_working_notes
+from mcp_client import call_mcp_tool_from_config, list_mcp_tools_from_config
 from memory import add_memory, forget_memory as delete_memory, format_memory_list, list_memories as recent_memories
 
 @tool
@@ -192,6 +195,33 @@ def clear_working_notes() -> str:
     except Exception as e:
         return f"Error clearing working notes: {e}"
 
+@tool
+def list_mcp_tools(server_name: str = "") -> str:
+    """List tools exposed by configured MCP stdio servers."""
+    try:
+        return list_mcp_tools_from_config(load_config(), server_name=server_name.strip())
+    except Exception as e:
+        return f"Error listing MCP tools: {e}"
+
+@tool
+def call_mcp_tool(server_name: str, tool_name: str, arguments_json: str = "{}") -> str:
+    """Call a configured MCP stdio server tool. arguments_json must be a JSON object string."""
+    if isinstance(arguments_json, dict):
+        arguments = arguments_json
+    else:
+        try:
+            arguments = json.loads(arguments_json or "{}")
+        except Exception as e:
+            return f"Error parsing arguments_json: {e}"
+    if not isinstance(arguments, dict):
+        return "Error: arguments_json must decode to a JSON object."
+    return call_mcp_tool_from_config(
+        load_config(),
+        server_name=str(server_name).strip(),
+        tool_name=str(tool_name).strip(),
+        arguments=arguments,
+    )
+
 def encode_image(image_path):
     with open(image_path, "rb") as image_file:
         return base64.b64encode(image_file.read()).decode('utf-8')
@@ -345,6 +375,8 @@ ALL_TOOLS = [
     list_working_notes,
     add_working_note,
     clear_working_notes,
+    list_mcp_tools,
+    call_mcp_tool,
     capture_and_analyze_screen,
     get_system_info,
     web_search,

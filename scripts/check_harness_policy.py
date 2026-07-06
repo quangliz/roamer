@@ -15,6 +15,7 @@ from agent.harness import (
     evaluate_tool_call,
     get_tool_policy,
     request_tool_approval,
+    skill_metadata_for_path,
     truncate_tool_result,
 )
 
@@ -69,6 +70,10 @@ def main():
                 "risk": "network_read",
                 "description": "searches an external docs MCP server",
             },
+            "mcp.docs.lookup": {
+                "risk": "read",
+                "description": "reads docs through a configured MCP server",
+            },
             "mcp.calendar.create_event": {
                 "risk": "side_effect",
                 "description": "creates calendar events through MCP",
@@ -78,6 +83,18 @@ def main():
                 "description": "invalid risk should fail closed",
             },
         }
+        external_config["mcp_servers"] = {
+            "docs": {
+                "command": "fake-docs-mcp",
+                "enabled": True,
+                "default_tools_approval_mode": "approve",
+            },
+            "calendar": {
+                "command": "fake-calendar-mcp",
+                "enabled": True,
+                "default_tools_approval_mode": "approve",
+            },
+        }
         external_settings = HarnessSettings.from_config(external_config)
         external_policy = get_tool_policy(external_settings)
         assert external_policy["mcp.docs.search"][0] == "network_read"
@@ -85,9 +102,25 @@ def main():
         assert not decision("mcp.docs.search", {"query": "roamer"}, external_settings).requires_approval
         assert decision("mcp.calendar.create_event", {"title": "Focus"}, external_settings).requires_approval
         assert decision("mcp.unknown.bad_risk", {}, external_settings).requires_approval
+        assert not decision(
+            "call_mcp_tool",
+            {"server_name": "docs", "tool_name": "lookup", "arguments_json": "{}"},
+            external_settings,
+        ).requires_approval
+        assert decision(
+            "call_mcp_tool",
+            {"server_name": "calendar", "tool_name": "create_event", "arguments_json": "{}"},
+            external_settings,
+        ).requires_approval
+        assert decision(
+            "call_mcp_tool",
+            {"server_name": "missing", "tool_name": "lookup", "arguments_json": "{}"},
+            external_settings,
+        ).requires_approval
         external_context = build_harness_context(external_settings, ROOT_DIR)
         assert "mcp.docs.search" in external_context
         assert "External tool policies came from config" in external_context
+        assert "Configured MCP servers" in external_context
 
         auto_config = dict(config)
         auto_config["tool_approval_mode"] = "auto"
@@ -111,6 +144,10 @@ def main():
         skills = discover_skills(settings)
         skill_names = {skill.name for skill in skills}
         assert {"research-with-citations", "workspace-brief", "debugging-note", "screen-help"}.issubset(skill_names)
+        workspace_skill = next(skill for skill in skills if skill.name == "workspace-brief")
+        matched_skill = skill_metadata_for_path(settings, workspace_skill.path)
+        assert matched_skill and matched_skill.name == "workspace-brief"
+        assert skill_metadata_for_path(settings, "README.md") is None
 
     print("harness policy checks passed")
 

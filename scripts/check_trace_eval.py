@@ -7,7 +7,16 @@ import tempfile
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT_DIR, "agent"))
 
-from trace_eval import evaluate_trace_events, format_trace_report, load_trace, summarize_trace
+from trace_eval import (
+    discover_trace_paths,
+    evaluate_trace_events,
+    evaluate_trace_paths,
+    format_retrospective_report,
+    format_trace_report,
+    load_trace,
+    retrospective_recommendations,
+    summarize_trace,
+)
 
 
 def write_trace(path, events):
@@ -80,11 +89,22 @@ def main():
         assert loaded == ok_events
         report = format_trace_report(trace_path, loaded, evaluate_trace_events(loaded))
         assert "Result: PASS" in report
+        assert discover_trace_paths(tmpdir, limit=1) == [trace_path]
 
         bad_path = os.path.join(tmpdir, "bad.jsonl")
         with open(bad_path, "w", encoding="utf-8") as f:
             f.write("{bad json\n")
         assert "malformed_trace_json" in codes(evaluate_trace_events(load_trace(bad_path)))
+
+        aggregate = evaluate_trace_paths([trace_path, bad_path])
+        assert aggregate["trace_count"] == 2
+        assert aggregate["passed"] == 1
+        assert aggregate["failed"] == 1
+        assert aggregate["issue_counts"]["malformed_trace_json"] == 1
+        retro = format_retrospective_report([trace_path, bad_path], aggregate)
+        assert "Suggested harness follow-ups" in retro
+        assert "malformed_trace_json" in retro
+        assert retrospective_recommendations({})[0].startswith("- No recurring")
 
     print("trace eval checks passed")
 
