@@ -36,6 +36,8 @@ ISSUE_RECOMMENDATIONS = {
     "malformed_trace_json": "Check trace writer atomicity and local disk corruption before trusting this trace.",
     "missing_run_end": "Inspect crashes, exits, and signal paths that bypass run_end tracing.",
     "empty_trace": "Confirm tracing is enabled and RunTracer can write to trace_dir.",
+    "malformed_eval_fixture_json": "Regenerate fixtures from trace feedback before using them as replay inputs.",
+    "invalid_eval_fixture": "Regenerate this fixture from a labeled trace or fill the required fields by hand.",
 }
 
 VALID_FEEDBACK_RATINGS = {
@@ -152,6 +154,262 @@ def latest_feedback_by_trace(feedback: list[TraceFeedback]) -> dict[str, TraceFe
     for item in feedback:
         latest[item.trace_path] = item
     return latest
+
+
+def _last_event(events: list[dict[str, Any]], event_name: str) -> dict[str, Any]:
+    for event in reversed(events):
+        if event.get("event") == event_name:
+            return event
+    return {}
+
+
+def trace_to_fixture(path: str, events: list[dict[str, Any]], feedback: TraceFeedback) -> dict[str, Any]:
+    run_start = _last_event(events, "run_start")
+    run_end = _last_event(events, "run_end")
+    tool_calls = [
+        {
+            "name": event.get("name"),
+            "args": event.get("args", {}),
+        }
+        for event in events
+        if event.get("event") == "tool_call_start"
+    ]
+    policy_decisions = [
+        {
+            "tool_name": event.get("tool_name"),
+            "risk": event.get("risk"),
+            "requires_approval": event.get("requires_approval"),
+            "reason": event.get("reason"),
+        }
+        for event in events
+        if event.get("event") == "tool_policy_decision"
+    ]
+    issues = evaluate_trace_events(events)
+    return {
+        "id": Path(path).stem,
+        "source_trace": canonical_trace_path(path),
+        "query": run_start.get("query", ""),
+        "expected_rating": feedback.rating,
+        "feedback_note": feedback.note,
+        "feedback_source": feedback.source,
+        "feedback_created_at": feedback.created_at,
+        "run_status": run_end.get("status", "missing"),
+        "response_preview": run_end.get("response_preview", ""),
+        "display_preview": run_end.get("display_preview", ""),
+        "tool_calls": tool_calls,
+        "policy_decisions": policy_decisions,
+        "issues": [
+            {
+                "severity": issue.severity,
+                "code": issue.code,
+                "message": issue.message,
+                "event_index": issue.event_index,
+            }
+            for issue in issues
+        ],
+    }
+
+
+def export_feedback_fixtures(
+    trace_paths: list[str],
+    feedback: list[TraceFeedback],
+    output_path: str,
+    ratings: set[str] | None = None,
+) -> dict[str, Any]:
+    feedback_map = latest_feedback_by_trace(feedback)
+    selected_ratings = {normalize_feedback_rating(rating) for rating in (ratings or {"fail"})}
+    exported = []
+    skipped = 0
+    for path in trace_paths:
+        canonical = canonical_trace_path(path)
+        item_feedback = feedback_map.get(canonical)
+        if item_feedback is None or item_feedback.rating not in selected_ratings:
+            skipped += 1
+            continue
+        events = load_trace(path)
+        exported.append(trace_to_fixture(path, events, item_feedback))
+
+    target = Path(os.path.expanduser(output_path))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("w", encoding="utf-8") as f:
+        for item in exported:
+            f.write(json.dumps(item, ensure_ascii=False) + "\n")
+
+    return {
+        "output_path": str(target),
+        "exported": len(exported),
+        "skipped": skipped,
+        "ratings": sorted(selected_ratings),
+    }
+
+
+def load_eval_fixtures(path: str) -> list[dict[str, Any]]:
+    fixtures: list[dict[str, Any]] = []
+    with open(os.path.expanduser(path), "r", encoding="utf-8") as f:
+        for line_number, raw_line in enumerate(f, start=1):
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError as e:
+                fixtures.append(
+                    {
+                        "id": f"line-{line_number}",
+                        "_fixture_load_error": "malformed_eval_fixture_json",
+                        "_fixture_line": line_number,
+                        "_fixture_error": str(e),
+                    }
+                )
+                continue
+            if isinstance(item, dict):
+                item.setdefault("_fixture_line", line_number)
+                fixtures.append(item)
+            else:
+                fixtures.append(
+                    {
+                        "id": f"line-{line_number}",
+                        "_fixture_load_error": "invalid_eval_fixture",
+                        "_fixture_line": line_number,
+                        "_fixture_error": "Fixture line is not a JSON object.",
+                    }
+                )
+    return fixtures
+
+
+def validate_eval_fixture(fixture: dict[str, Any], index: int | None = None) -> list[TraceIssue]:
+    issues: list[TraceIssue] = []
+    location = fixture.get("_fixture_line", index)
+
+    load_error = fixture.get("_fixture_load_error")
+    if load_error:
+        issues.append(
+            TraceIssue(
+                "error",
+                str(load_error),
+                str(fixture.get("_fixture_error") or "Fixture could not be loaded."),
+                location,
+            )
+        )
+        return issues
+
+    required_text_fields = ["id", "query", "source_trace", "expected_rating"]
+    for field in required_text_fields:
+        value = fixture.get(field)
+        if not isinstance(value, str) or not value.strip():
+            issues.append(
+                TraceIssue(
+                    "error",
+                    "invalid_eval_fixture",
+                    f"Fixture field {field!r} must be a non-empty string.",
+                    location,
+                )
+            )
+
+    rating = normalize_feedback_rating(str(fixture.get("expected_rating", "")))
+    if rating == "unknown":
+        issues.append(
+            TraceIssue(
+                "warning",
+                "invalid_eval_fixture",
+                "Fixture expected_rating should usually be pass or fail for replay gates.",
+                location,
+            )
+        )
+
+    for field in ["tool_calls", "policy_decisions", "issues"]:
+        if field in fixture and not isinstance(fixture.get(field), list):
+            issues.append(
+                TraceIssue(
+                    "error",
+                    "invalid_eval_fixture",
+                    f"Fixture field {field!r} must be a list when present.",
+                    location,
+                )
+            )
+
+    if rating == "fail" and not fixture.get("feedback_note") and not fixture.get("issues"):
+        issues.append(
+            TraceIssue(
+                "warning",
+                "invalid_eval_fixture",
+                "Fail-labeled fixture has neither feedback_note nor structural issues.",
+                location,
+            )
+        )
+
+    return issues
+
+
+def replay_eval_fixtures(fixtures: list[dict[str, Any]], limit: int = 0) -> dict[str, Any]:
+    selected = fixtures[:limit] if limit and limit > 0 else fixtures
+    rating_counts: Counter[str] = Counter()
+    issue_counts: Counter[str] = Counter()
+    severity_counts: Counter[str] = Counter()
+    results = []
+
+    for index, fixture in enumerate(selected, start=1):
+        fixture_issues = validate_eval_fixture(fixture, index=index)
+        for issue in fixture_issues:
+            issue_counts[issue.code] += 1
+            severity_counts[issue.severity] += 1
+        rating = normalize_feedback_rating(str(fixture.get("expected_rating", "unknown")))
+        rating_counts[rating] += 1
+        results.append(
+            {
+                "id": str(fixture.get("id") or f"fixture-{index}"),
+                "query": str(fixture.get("query") or ""),
+                "expected_rating": rating,
+                "source_trace": str(fixture.get("source_trace") or ""),
+                "status": "failed" if any(issue.severity == "error" for issue in fixture_issues) else "ready",
+                "issues": fixture_issues,
+            }
+        )
+
+    return {
+        "fixture_count": len(selected),
+        "ready": sum(1 for result in results if result["status"] == "ready"),
+        "failed": sum(1 for result in results if result["status"] == "failed"),
+        "rating_counts": dict(rating_counts),
+        "issue_counts": dict(issue_counts),
+        "severity_counts": dict(severity_counts),
+        "results": results,
+        "mode": "dry_run",
+    }
+
+
+def format_replay_report(fixture_path: str, replay: dict[str, Any]) -> str:
+    lines = [
+        f"Eval fixtures: {fixture_path}",
+        f"Mode: {replay.get('mode', 'dry_run')} (validate replay inputs; no model or tools executed)",
+        f"Fixtures analyzed: {replay['fixture_count']}",
+        f"Ready: {replay['ready']}, failed: {replay['failed']}",
+    ]
+
+    rating_counts = replay.get("rating_counts", {})
+    if rating_counts:
+        ratings = ", ".join(f"{rating}: {count}" for rating, count in sorted(rating_counts.items()))
+        lines.append(f"Expected ratings: {ratings}")
+
+    issue_counts = replay.get("issue_counts", {})
+    if issue_counts:
+        lines.append("\nFixture issues:")
+        for code, count in sorted(issue_counts.items(), key=lambda item: (-item[1], item[0])):
+            lines.append(f"- {code}: {count}")
+
+    failed_results = [result for result in replay.get("results", []) if result.get("issues")]
+    if failed_results:
+        lines.append("\nReplay sample:")
+        for result in failed_results[:5]:
+            lines.append(f"- {result['id']}: {result['query'][:80] or '(no query)'}")
+            for issue in result["issues"][:3]:
+                location = "" if issue.event_index is None else f" line {issue.event_index}"
+                lines.append(f"  {issue.severity.upper()} {issue.code}{location}: {issue.message}")
+
+    if not issue_counts:
+        lines.append("\nReplay sample: all fixtures are structurally ready.")
+
+    return "\n".join(lines)
 
 
 def _is_raw_markdown_table_separator(text: str) -> bool:

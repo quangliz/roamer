@@ -203,12 +203,17 @@ Status: first trace-eval pass implemented.
   `python3 agent/agent.py --trace-retrospective [trace.jsonl ...]`.
 - Add local human feedback labels through
   `python3 agent/agent.py --trace-feedback <trace.jsonl> --feedback-rating pass|fail`.
+- Export labeled traces to JSONL fixtures through
+  `python3 agent/agent.py --export-eval-fixtures [trace.jsonl ...]`.
+- Dry-run replay exported fixtures through
+  `python3 agent/agent.py --replay-eval-fixtures [eval_fixtures.jsonl]`.
 - Add fixture-style regression checks in `scripts/check_trace_eval.py` for loop
   exhaustion, missing final response, unsafe policy decisions, rejected tool
-  execution, malformed trace JSON, and raw Markdown table separators.
+  execution, malformed trace JSON, raw Markdown table separators, and invalid
+  eval fixtures.
 - Retrospectives aggregate recurring issues into proposed config, skill, or
   project-guidance follow-ups.
-- Follow-up: turn labeled traces into replayable eval fixtures and add
+- Follow-up: extend replay from structural dry-run into model/tool replay and
   model-scored evals once enough real traces exist to justify a less
   deterministic evaluator.
 

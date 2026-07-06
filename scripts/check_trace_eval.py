@@ -12,11 +12,15 @@ from trace_eval import (
     discover_trace_paths,
     evaluate_trace_events,
     evaluate_trace_paths,
+    export_feedback_fixtures,
+    format_replay_report,
     format_retrospective_report,
     format_trace_report,
+    load_eval_fixtures,
     load_trace,
     load_trace_feedback,
     normalize_feedback_rating,
+    replay_eval_fixtures,
     retrospective_recommendations,
     summarize_trace,
 )
@@ -121,6 +125,39 @@ def main():
         assert "Human feedback" in retro
         assert "Bad tool path." in retro
         assert retrospective_recommendations({})[0].startswith("- No recurring")
+
+        fixture_path = os.path.join(tmpdir, "fixtures.jsonl")
+        export_result = export_feedback_fixtures(
+            [trace_path, bad_path],
+            loaded_feedback,
+            fixture_path,
+            ratings={"fail"},
+        )
+        assert export_result["exported"] == 1
+        with open(fixture_path, "r", encoding="utf-8") as f:
+            fixtures = [json.loads(line) for line in f if line.strip()]
+        assert len(fixtures) == 1
+        assert fixtures[0]["expected_rating"] == "fail"
+        assert fixtures[0]["feedback_note"] == "Bad tool path."
+        assert fixtures[0]["source_trace"].endswith("bad.jsonl")
+        assert fixtures[0]["issues"][0]["code"] == "malformed_trace_json"
+
+        replay = replay_eval_fixtures([dict(fixtures[0], query="repair malformed trace handling")])
+        assert replay["fixture_count"] == 1
+        assert replay["ready"] == 1
+        replay_report = format_replay_report(fixture_path, replay)
+        assert "Mode: dry_run" in replay_report
+        assert "Ready: 1, failed: 0" in replay_report
+
+        broken_fixture_path = os.path.join(tmpdir, "broken_fixtures.jsonl")
+        with open(broken_fixture_path, "w", encoding="utf-8") as f:
+            f.write("{bad json\n")
+            f.write(json.dumps({"id": "missing-query", "expected_rating": "pass"}) + "\n")
+        broken_fixtures = load_eval_fixtures(broken_fixture_path)
+        broken_replay = replay_eval_fixtures(broken_fixtures)
+        assert broken_replay["failed"] == 2
+        assert broken_replay["issue_counts"]["malformed_eval_fixture_json"] == 1
+        assert broken_replay["issue_counts"]["invalid_eval_fixture"] >= 1
 
     print("trace eval checks passed")
 

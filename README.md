@@ -177,6 +177,7 @@ or store it in `~/.roamer/config.json`:
   "history_summary_max_entries": 12,
   "trace_enabled": true,
   "trace_feedback_path": "~/.roamer/trace_feedback.jsonl",
+  "eval_fixtures_path": "~/.roamer/eval_fixtures.jsonl",
   "harness_context_enabled": true,
   "tool_approval_mode": "on_request",
   "tool_approval_timeout_seconds": 120,
@@ -207,6 +208,7 @@ Harness settings add observability and context control:
 
 - `trace_enabled` writes JSONL traces to `~/.roamer/traces/`.
 - `trace_feedback_path` stores local human feedback labels for traces.
+- `eval_fixtures_path` stores JSONL eval fixtures exported from labeled traces.
 - `harness_context_enabled` adds a workspace summary and nearby
   `AGENTS.override.md`/`AGENTS.md` guidance to the model prompt.
 - `project_doc_max_bytes` caps how much project guidance is loaded.
@@ -300,6 +302,9 @@ python3 agent/agent.py --trace-report ~/.roamer/traces/20260706-120000-1234.json
 python3 agent/agent.py --trace-feedback ~/.roamer/traces/20260706-120000-1234.jsonl --feedback-rating fail --feedback-note "Wrong tool path"
 python3 agent/agent.py --trace-retrospective
 python3 agent/agent.py --trace-retrospective ~/.roamer/traces/*.jsonl
+python3 agent/agent.py --export-eval-fixtures ~/.roamer/traces/*.jsonl
+python3 agent/agent.py --replay-eval-fixtures
+python3 agent/agent.py --replay-eval-fixtures ~/.roamer/eval_fixtures.jsonl --replay-limit 10
 ```
 
 The agent also has memory tools for user-approved memory actions:
@@ -325,6 +330,13 @@ project guidance, or the core loop before adding model-scored evals.
 Human feedback labels are stored in `trace_feedback.jsonl` and are included in
 retrospectives, so a trace that looks structurally clean can still be marked as
 needing work.
+Fail-labeled traces can be exported to `eval_fixtures.jsonl`, preserving the
+original query, response preview, tool path, policy decisions, structural
+issues, and feedback note for later replay or grader design.
+The replay command is currently a local dry-run gate: it validates that exported
+fixtures have the fields needed for replay and reports malformed JSONL, missing
+queries, missing source traces, and unusable ratings without calling the model or
+executing tools.
 
 MCP stdio servers can expose external work tools such as docs, issue trackers,
 or browser automation. The agent first uses `list_mcp_tools`, then calls a

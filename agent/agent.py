@@ -32,8 +32,12 @@ from trace_eval import (
     discover_trace_paths,
     evaluate_trace_events,
     evaluate_trace_paths,
+    export_feedback_fixtures,
+    format_replay_report,
     format_retrospective_report,
+    load_eval_fixtures,
     load_trace_feedback,
+    replay_eval_fixtures,
     format_trace_report,
     load_trace,
 )
@@ -812,6 +816,11 @@ if __name__ == "__main__":
     parser.add_argument("--trace-feedback", type=str, help="Attach human feedback to a Roamer JSONL trace and exit")
     parser.add_argument("--feedback-rating", type=str, default="unknown", help="Feedback rating for --trace-feedback: pass, fail, or unknown")
     parser.add_argument("--feedback-note", type=str, default="", help="Optional note for --trace-feedback")
+    parser.add_argument("--export-eval-fixtures", nargs="*", help="Export feedback-labeled traces to JSONL fixtures")
+    parser.add_argument("--fixture-output", type=str, help="Output JSONL path for --export-eval-fixtures")
+    parser.add_argument("--fixture-ratings", type=str, default="fail", help="Comma-separated feedback ratings to export")
+    parser.add_argument("--replay-eval-fixtures", nargs="?", const="", help="Validate eval fixture JSONL for local replay")
+    parser.add_argument("--replay-limit", type=int, default=0, help="Maximum fixtures to inspect with --replay-eval-fixtures")
     args = parser.parse_args()
     if args.list_memories:
         runtime = load_memory_runtime()
@@ -861,6 +870,40 @@ if __name__ == "__main__":
         aggregate = evaluate_trace_paths(paths, feedback=load_trace_feedback(feedback_path))
         print(format_retrospective_report(paths, aggregate))
         if aggregate["failed"]:
+            sys.exit(1)
+    elif args.export_eval_fixtures is not None:
+        config = load_config()
+        harness_settings = HarnessSettings.from_config(config)
+        paths = args.export_eval_fixtures or discover_trace_paths(
+            harness_settings.trace_dir,
+            limit=args.trace_limit,
+        )
+        feedback_path = os.path.expanduser(config.get("trace_feedback_path", "~/.roamer/trace_feedback.jsonl"))
+        output_path = os.path.expanduser(
+            args.fixture_output
+            or config.get("eval_fixtures_path", "~/.roamer/eval_fixtures.jsonl")
+        )
+        ratings = {item.strip() for item in args.fixture_ratings.split(",") if item.strip()}
+        result = export_feedback_fixtures(
+            paths,
+            load_trace_feedback(feedback_path),
+            output_path,
+            ratings=ratings,
+        )
+        print(
+            f"Exported {result['exported']} eval fixture(s) to {result['output_path']} "
+            f"for ratings: {', '.join(result['ratings'])}."
+        )
+    elif args.replay_eval_fixtures is not None:
+        config = load_config()
+        fixture_path = os.path.expanduser(
+            args.replay_eval_fixtures
+            or config.get("eval_fixtures_path", "~/.roamer/eval_fixtures.jsonl")
+        )
+        fixtures = load_eval_fixtures(fixture_path)
+        replay = replay_eval_fixtures(fixtures, limit=args.replay_limit)
+        print(format_replay_report(fixture_path, replay))
+        if replay["failed"]:
             sys.exit(1)
     elif args.query:
         run_agent(args.query)

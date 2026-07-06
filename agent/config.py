@@ -24,6 +24,7 @@ DEFAULT_CONFIG = {
     "trace_enabled": True,
     "trace_dir": os.path.join(CONFIG_DIR, "traces"),
     "trace_feedback_path": os.path.join(CONFIG_DIR, "trace_feedback.jsonl"),
+    "eval_fixtures_path": os.path.join(CONFIG_DIR, "eval_fixtures.jsonl"),
     "trace_preview_chars": 1000,
     "harness_context_enabled": True,
     "workspace_summary_enabled": True,
