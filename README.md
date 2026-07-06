@@ -183,6 +183,7 @@ or store it in `~/.roamer/config.json`:
   "work_brief_proposal_json_path": "~/.roamer/work_brief_proposal.json",
   "work_brief_auto_proposal_enabled": true,
   "context_health_in_prompt": true,
+  "default_run_mode": "assist",
   "harness_context_enabled": true,
   "tool_approval_mode": "on_request",
   "tool_approval_timeout_seconds": 120,
@@ -225,6 +226,12 @@ Harness settings add observability and context control:
   `task:`, `blocker:`, `decision:`, `link:`, or Markdown task boxes.
 - `context_health_in_prompt` adds context-health warnings to the model prompt
   when the current work context has blockers, missing focus, or other drift.
+- `default_run_mode` controls the normal `--query` behavior:
+  - `chat`: no tool binding; answer from the prompt, memory, and loaded context.
+  - `assist`: work-support default with progressive read/search/tool use and
+    approval-gated side effects.
+  - `act`: tool-forward mode for explicit action requests while still honoring
+    harness policy and approvals.
 - `harness_context_enabled` adds a workspace summary and nearby
   `AGENTS.override.md`/`AGENTS.md` guidance to the model prompt.
 - `project_doc_max_bytes` caps how much project guidance is loaded.
@@ -308,6 +315,7 @@ To bypass the query UI:
 
 ```bash
 python3 agent/agent.py --query "What is my disk usage?"
+python3 agent/agent.py --query "Help me think through this plan" --mode chat
 ```
 
 Memory inspection and forgetting do not require an OpenAI API call:
@@ -330,6 +338,7 @@ decision: Keep proposal review-only"
 python3 agent/agent.py --apply-work-brief-proposal
 python3 agent/agent.py --apply-work-brief-proposal --force-work-brief-proposal
 python3 agent/agent.py --context-health
+python3 agent/agent.py --harness-status
 python3 agent/agent.py --clear-work-brief
 python3 agent/agent.py --trace-report ~/.roamer/traces/20260706-120000-1234.jsonl
 python3 agent/agent.py --trace-feedback ~/.roamer/traces/20260706-120000-1234.jsonl --feedback-rating fail --feedback-note "Wrong tool path"
@@ -373,6 +382,10 @@ sidecar.
 `context_health_check` and `--context-health` report missing focus, too many
 open tasks, blockers, stale context, and full scratchpads before those issues
 quietly degrade future answers.
+`harness_status` and `--harness-status` provide a human-readable control-plane
+snapshot: model and tool budgets, approval mode, context settings, work brief,
+proposal freshness, memory, skills, MCP, traces, eval fixtures, and handoff
+paths.
 When `context_health_in_prompt` is enabled, those warnings are added to the run
 prompt only when issues are present, so Roamer can ask for clarification or
 suggest a brief refresh at the right moment.
@@ -498,6 +511,9 @@ harness lives in `docs/harness-roadmap.md`.
   approval or fail closed depending on `tool_approval_mode`. Approval-required
   calls are also mirrored into the speech bubble so the desktop companion shows
   when the loop is paused for human review.
+- `--harness-status` is the human-facing status surface for the local harness:
+  it reports permissions, budgets, context health, work state, integrations, and
+  observability paths without calling the model.
 - External/MCP-style tool metadata can be registered with
   `external_tool_policies`, and configured stdio MCP servers can be inspected
   through `list_mcp_tools` and invoked through policy-gated `call_mcp_tool`.

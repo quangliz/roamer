@@ -27,6 +27,7 @@ DEFAULT_TRACE_PREVIEW_CHARS = 1_000
 DEFAULT_TOOL_APPROVAL_MODE = "on_request"
 DEFAULT_TOOL_APPROVAL_TIMEOUT_SECONDS = 120
 DEFAULT_APPROVAL_BUBBLE_UPDATES = True
+DEFAULT_RUN_MODE = "assist"
 DEFAULT_SKILL_METADATA_MAX_BYTES = 8_000
 DEFAULT_SKILL_DIRS = [
     os.path.join(AGENT_DIR, "skills"),
@@ -40,6 +41,7 @@ VALID_TOOL_RISKS = {
     "variable",
     "unknown",
 }
+VALID_RUN_MODES = {"chat", "assist", "act"}
 
 TOOL_POLICY = {
     "run_command": ("variable", "shell execution; risky or unclassified commands require harness approval"),
@@ -66,6 +68,7 @@ TOOL_POLICY = {
     "clear_work_brief": ("side_effect", "clears the structured Roamer work brief"),
     "propose_work_brief_update": ("read", "drafts reviewed work-brief updates without applying them"),
     "context_health_check": ("read", "checks short-term work context health without changing it"),
+    "harness_status": ("read", "reports current harness, permissions, context, work, and observability status"),
     "apply_work_brief_proposal": ("side_effect", "applies a reviewed work-brief proposal to short-term context"),
     "list_mcp_tools": ("read", "lists tools exposed by configured MCP servers"),
     "call_mcp_tool": ("variable", "invokes a configured MCP tool; approval depends on server and tool policy"),
@@ -270,6 +273,7 @@ class HarnessSettings:
     tool_approval_mode: str = DEFAULT_TOOL_APPROVAL_MODE
     tool_approval_timeout_seconds: int = DEFAULT_TOOL_APPROVAL_TIMEOUT_SECONDS
     approval_bubble_updates: bool = DEFAULT_APPROVAL_BUBBLE_UPDATES
+    default_run_mode: str = DEFAULT_RUN_MODE
     network_read_approval_required: bool = False
     skills_enabled: bool = True
     skill_dirs: list[str] = field(default_factory=lambda: list(DEFAULT_SKILL_DIRS))
@@ -315,6 +319,7 @@ class HarnessSettings:
                 "approval_bubble_updates",
                 DEFAULT_APPROVAL_BUBBLE_UPDATES,
             ),
+            default_run_mode=normalize_run_mode(config.get("default_run_mode", DEFAULT_RUN_MODE)),
             network_read_approval_required=_config_bool(
                 config,
                 "network_read_approval_required",
@@ -755,6 +760,41 @@ def _approval_mode(settings: HarnessSettings) -> str:
     if mode in {"reject", "deny", "never"}:
         return "reject"
     return DEFAULT_TOOL_APPROVAL_MODE
+
+
+def normalize_run_mode(mode: Any) -> str:
+    normalized = str(mode or DEFAULT_RUN_MODE).strip().lower().replace("_", "-")
+    aliases = {
+        "answer": "chat",
+        "qa": "chat",
+        "q-and-a": "chat",
+        "support": "assist",
+        "work": "assist",
+        "tool": "act",
+        "tools": "act",
+        "agent": "act",
+    }
+    normalized = aliases.get(normalized, normalized)
+    return normalized if normalized in VALID_RUN_MODES else DEFAULT_RUN_MODE
+
+
+def format_run_mode_context(mode: str) -> str:
+    mode = normalize_run_mode(mode)
+    if mode == "chat":
+        detail = (
+            "Answer directly from the prompt, conversation, memory, and loaded context. "
+            "Do not call tools in this run; if external inspection or local action is needed, say what would help and ask the user to rerun in assist or act mode."
+        )
+    elif mode == "act":
+        detail = (
+            "Use tools when they materially advance the user's requested work. "
+            "Keep side effects visible and rely on harness policy and approvals before local changes, desktop actions, or sensitive reads."
+        )
+    else:
+        detail = (
+            "Support the user's work with progressive context discovery. Prefer read-only inspection, web research, work-brief proposals, and concise next steps; use side-effecting tools only when the user asked and approval allows it."
+        )
+    return f"Run mode: {mode}\n{detail}"
 
 
 def _approval_message(decision: ToolPolicyDecision, tool_args: Any, settings: HarnessSettings) -> str:

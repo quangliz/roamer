@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import os
+from typing import Any
+
+try:
+    from context_state import (
+        evaluate_context_health,
+        format_work_brief,
+        load_work_brief_proposal,
+    )
+    from harness import HarnessSettings, discover_skills, normalize_run_mode
+except ModuleNotFoundError:
+    from .context_state import (
+        evaluate_context_health,
+        format_work_brief,
+        load_work_brief_proposal,
+    )
+    from .harness import HarnessSettings, discover_skills, normalize_run_mode
+
+
+def _enabled(value: Any) -> str:
+    return "on" if bool(value) else "off"
+
+
+def _config_bool(config: dict, key: str, default: bool = False) -> bool:
+    value = config.get(key, default)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(value)
+
+
+def _path_status(path: str) -> str:
+    expanded = os.path.expanduser(path or "")
+    if not expanded:
+        return "not configured"
+    return f"{expanded} ({'exists' if os.path.exists(expanded) else 'missing'})"
+
+
+def _proposal_status(config: dict) -> list[str]:
+    markdown_path = config.get("work_brief_proposal_path", "~/.roamer/work_brief_proposal.md")
+    json_path = config.get("work_brief_proposal_json_path", "~/.roamer/work_brief_proposal.json")
+    lines = [
+        f"- Markdown: {_path_status(markdown_path)}",
+        f"- JSON sidecar: {_path_status(json_path)}",
+    ]
+    expanded_json = os.path.expanduser(json_path or "")
+    if not expanded_json or not os.path.exists(expanded_json):
+        return lines
+
+    try:
+        payload = load_work_brief_proposal(expanded_json)
+        expected = str(payload.get("current_brief") or "").strip()
+        actual = format_work_brief().strip()
+        if expected:
+            lines.append(f"- State match: {'current' if expected == actual else 'stale'}")
+        lines.append(f"- Created: {payload.get('created_at') or 'unknown'}")
+    except Exception as e:
+        lines.append(f"- JSON health: unreadable ({e})")
+    return lines
+
+
+def _mcp_status(config: dict) -> tuple[int, int]:
+    servers = config.get("mcp_servers", {})
+    if not isinstance(servers, dict):
+        return 0, 0
+    enabled = 0
+    for server in servers.values():
+        if isinstance(server, dict) and server.get("enabled", True) is not False:
+            enabled += 1
+    return len(servers), enabled
+
+
+def format_harness_status(config: dict, cwd: str | None = None) -> str:
+    settings = HarnessSettings.from_config(config)
+    cwd = cwd or os.getcwd()
+    skills = discover_skills(settings)
+    skill_names = ", ".join(skill.name for skill in skills[:6])
+    if len(skills) > 6:
+        skill_names += f", +{len(skills) - 6} more"
+    mcp_total, mcp_enabled = _mcp_status(config)
+    context_health = evaluate_context_health()
+    issue_codes = ", ".join(issue.get("code", "unknown") for issue in context_health.get("issues", []))
+
+    lines = [
+        "# Roamer Harness Status",
+        "",
+        "## Runtime",
+        f"- CWD: {cwd}",
+        f"- Model: {config.get('model', 'unknown')}",
+        f"- Default run mode: {normalize_run_mode(config.get('default_run_mode'))}",
+        (
+            "- Tool budgets: "
+            f"rounds={config.get('max_tool_rounds')}, "
+            f"calls_per_round={config.get('max_tool_calls_per_round')}, "
+            f"recursion={config.get('graph_recursion_limit')}"
+        ),
+        f"- Tool result cap: {config.get('max_tool_result_chars')} chars",
+        "",
+        "## Permissions",
+        f"- Approval mode: {settings.tool_approval_mode}",
+        f"- Approval timeout: {settings.tool_approval_timeout_seconds}s",
+        f"- Approval bubble updates: {_enabled(settings.approval_bubble_updates)}",
+        f"- Network reads require approval: {_enabled(settings.network_read_approval_required)}",
+        "",
+        "## Context",
+        f"- Harness context: {_enabled(settings.context_enabled)}",
+        f"- Workspace summary: {_enabled(settings.workspace_summary_enabled)}",
+        f"- Context health in prompt: {_enabled(_config_bool(config, 'context_health_in_prompt', True))}",
+        f"- History max messages: {config.get('history_max_messages')}",
+        f"- History summary max entries: {config.get('history_summary_max_entries')}",
+        f"- Context health: {context_health.get('status', 'unknown').upper()}",
+        f"- Context issues: {issue_codes or 'none'}",
+        "",
+        "## Work Brief",
+        format_work_brief(),
+        "",
+        "## Proposal Review",
+        *_proposal_status(config),
+        "",
+        "## Memory, Skills, And Integrations",
+        f"- Long-term memory: {_enabled(_config_bool(config, 'memory_enabled', True))}",
+        f"- Memory store policy: {config.get('memory_store_policy', 'unknown')}",
+        f"- Skills: {_enabled(settings.skills_enabled)}; discovered={len(skills)}"
+        + (f" ({skill_names})" if skill_names else ""),
+        f"- MCP catalog: {_enabled(_config_bool(config, 'mcp_catalog_enabled', True))}",
+        f"- MCP servers: configured={mcp_total}, enabled={mcp_enabled}",
+        "",
+        "## Observability",
+        f"- Tracing: {_enabled(settings.trace_enabled)}",
+        f"- Trace dir: {_path_status(config.get('trace_dir', '~/.roamer/traces'))}",
+        f"- Feedback: {_path_status(config.get('trace_feedback_path', '~/.roamer/trace_feedback.jsonl'))}",
+        f"- Eval fixtures: {_path_status(config.get('eval_fixtures_path', '~/.roamer/eval_fixtures.jsonl'))}",
+        f"- Handoff: {_path_status(config.get('harness_handoff_path', '~/.roamer/harness_handoff.md'))}",
+    ]
+    return "\n".join(lines)

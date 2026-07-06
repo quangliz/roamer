@@ -14,11 +14,14 @@ from agent.harness import (
     discover_skills,
     evaluate_tool_call,
     format_tool_approval_bubble,
+    format_run_mode_context,
     get_tool_policy,
+    normalize_run_mode,
     request_tool_approval,
     skill_metadata_for_path,
     truncate_tool_result,
 )
+from agent.status_report import format_harness_status
 
 
 def decision(tool_name, args, settings):
@@ -31,6 +34,12 @@ def main():
         config["trace_dir"] = trace_dir
         settings = HarnessSettings.from_config(config)
         assert settings.approval_bubble_updates is True
+        assert settings.default_run_mode == "assist"
+        assert normalize_run_mode("answer") == "chat"
+        assert normalize_run_mode("support") == "assist"
+        assert normalize_run_mode("tools") == "act"
+        assert normalize_run_mode("mystery") == "assist"
+        assert "Do not call tools" in format_run_mode_context("chat")
 
         tracer = RunTracer(settings)
         tracer.emit("test_event", ok=True)
@@ -71,6 +80,7 @@ def main():
         assert not decision("propose_work_brief_update", {"source_text": "task: Run tests"}, settings).requires_approval
         assert not decision("context_health_check", {}, settings).requires_approval
         assert decision("apply_work_brief_proposal", {"proposal_json_path": ""}, settings).requires_approval
+        assert not decision("harness_status", {}, settings).requires_approval
         write_decision = decision("write_file", {"path": "note.txt", "content": "hi"}, settings)
         pending_bubble = format_tool_approval_bubble(write_decision, "pending")
         assert "Tool approval needed" in pending_bubble
@@ -145,6 +155,15 @@ def main():
         assert "mcp.docs.search" in external_context
         assert "External tool policies came from config" in external_context
         assert "Configured MCP servers" in external_context
+
+        status_report = format_harness_status(external_config, ROOT_DIR)
+        assert "# Roamer Harness Status" in status_report
+        assert "Default run mode: assist" in status_report
+        assert "## Permissions" in status_report
+        assert "Approval mode:" in status_report
+        assert "## Work Brief" in status_report
+        assert "## Observability" in status_report
+        assert "MCP servers: configured=2, enabled=2" in status_report
 
         auto_config = dict(config)
         auto_config["tool_approval_mode"] = "auto"

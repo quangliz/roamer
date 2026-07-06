@@ -22,6 +22,7 @@ from context_state import (
 )
 from mcp_client import call_mcp_tool_from_config, list_mcp_tools_from_config
 from memory import add_memory, forget_memory as delete_memory, format_memory_list, list_memories as recent_memories
+from status_report import format_harness_status
 
 @tool
 def run_command(command: str) -> str:
@@ -308,6 +309,14 @@ def context_health_check() -> str:
         return f"Error checking context health: {e}"
 
 @tool
+def harness_status() -> str:
+    """Report Roamer harness, permissions, context, work, and observability status."""
+    try:
+        return format_harness_status(load_config())
+    except Exception as e:
+        return f"Error checking harness status: {e}"
+
+@tool
 def apply_work_brief_proposal(proposal_json_path: str = "", force: bool = False) -> str:
     """Apply a reviewed work-brief proposal JSON sidecar."""
     try:
@@ -516,6 +525,7 @@ ALL_TOOLS = [
     clear_work_brief,
     propose_work_brief_update,
     context_health_check,
+    harness_status,
     apply_work_brief_proposal,
     list_mcp_tools,
     call_mcp_tool,

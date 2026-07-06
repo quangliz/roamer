@@ -30,6 +30,7 @@ DEFAULT_CONFIG = {
     "work_brief_proposal_json_path": os.path.join(CONFIG_DIR, "work_brief_proposal.json"),
     "work_brief_auto_proposal_enabled": True,
     "context_health_in_prompt": True,
+    "default_run_mode": "assist",
     "trace_preview_chars": 1000,
     "harness_context_enabled": True,
     "workspace_summary_enabled": True,

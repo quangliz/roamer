@@ -115,6 +115,12 @@ Status: first pass implemented.
   side-effecting, network, and sensitive-read boundaries before choosing tools.
 - Truncate oversized tool results with an explicit notice so the model can make
   narrower follow-up calls instead of drowning in low-signal context.
+- Add `--harness-status` and `harness_status` as a read-only control-plane
+  snapshot for permissions, budgets, context, work state, integrations, and
+  observability paths.
+- Add explicit run modes: `chat` disables tool binding for pure Q&A, `assist`
+  is the default work-support loop, and `act` is a tool-forward mode that still
+  honors harness policy and approvals.
 
 ### M1: Central Tool Policy and Approvals
 
@@ -247,11 +253,12 @@ Status: first work-brief pass implemented.
   `--work-brief`, `--set-work-focus`, `--add-work-task`,
   `--complete-work-task`, `--add-work-blocker`, `--add-work-decision`,
   `--add-work-link`, `--propose-work-brief`, `--apply-work-brief-proposal`,
-  `--context-health`, and `--clear-work-brief`.
+  `--context-health`, `--harness-status`, and `--clear-work-brief`.
 - Expose matching agent tools: `list_work_brief`, `set_work_focus`,
   `add_work_task`, `complete_work_task`, `add_work_blocker`,
   `add_work_decision`, `add_work_link`, `propose_work_brief_update`, and
-  `apply_work_brief_proposal`, `context_health_check`, and `clear_work_brief`.
+  `apply_work_brief_proposal`, `context_health_check`, `harness_status`, and
+  `clear_work_brief`.
 - Keep work-brief mutations policy-gated as side effects while reads remain
   ordinary local reads.
 - Draft reviewed update proposals from text or recent history before applying

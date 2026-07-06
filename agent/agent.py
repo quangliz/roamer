@@ -16,7 +16,9 @@ from harness import (
     RunTracer,
     build_harness_context,
     evaluate_tool_call,
+    format_run_mode_context,
     format_tool_approval_bubble,
+    normalize_run_mode,
     preview_text,
     request_tool_approval,
     skill_metadata_for_path,
@@ -56,6 +58,7 @@ from trace_eval import (
     format_trace_report,
     load_trace,
 )
+from status_report import format_harness_status
 import socket
 
 
@@ -463,7 +466,7 @@ def markdown_to_display_text(text: str) -> str:
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
-def run_agent(query: str):
+def run_agent(query: str, run_mode: str | None = None):
     try:
         runtime = load_agent_runtime()
     except RuntimeError as e:
@@ -494,9 +497,10 @@ def run_agent(query: str):
         messages: Annotated[list, add_messages]
 
     config = load_config()
+    active_run_mode = normalize_run_mode(run_mode or config.get("default_run_mode", "assist"))
     harness_settings = HarnessSettings.from_config(config)
     tracer = RunTracer(harness_settings)
-    tracer.emit("run_start", query=query, cwd=os.getcwd(), model=config.get("model"))
+    tracer.emit("run_start", query=query, cwd=os.getcwd(), model=config.get("model"), run_mode=active_run_mode)
     if tracer.path:
         print(f"🐾 Harness trace: {tracer.path}")
 
@@ -535,8 +539,8 @@ def run_agent(query: str):
         stream_chunk_timeout=request_timeout,
     )
     
-    # Bind tools to model
-    model_with_tools = model.bind_tools(ALL_TOOLS)
+    # Chat mode is a true no-tool Q&A mode; assist/act still pass through policy.
+    model_with_tools = model if active_run_mode == "chat" else model.bind_tools(ALL_TOOLS)
     
     # 1. Fetch relevant memories from sqlite-vec
     memories = []
@@ -602,6 +606,7 @@ def run_agent(query: str):
     )
     prompt_parts = [
         config["system_prompt"],
+        format_run_mode_context(active_run_mode),
         harness_context,
         working_context,
         context_health_context,
@@ -623,7 +628,8 @@ def run_agent(query: str):
         tracer.emit(
             "model_call_start",
             message_count=len(messages),
-            tool_count=len(ALL_TOOLS),
+            tool_count=0 if active_run_mode == "chat" else len(ALL_TOOLS),
+            run_mode=active_run_mode,
         )
         started = time.monotonic()
         response = None
@@ -950,6 +956,7 @@ def run_agent(query: str):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Roamer AI Agent Brain")
     parser.add_argument("--query", type=str, help="Input prompt or question for the agent")
+    parser.add_argument("--mode", choices=["chat", "assist", "act"], help="Run mode for --query: chat disables tools, assist is work-support default, act allows policy-gated tools")
     parser.add_argument("--list-memories", action="store_true", help="List recent long-term memories and exit")
     parser.add_argument("--forget-memory", type=int, help="Forget a long-term memory by numeric id and exit")
     parser.add_argument("--memory-limit", type=int, default=20, help="Maximum memories to list with --list-memories")
@@ -970,6 +977,7 @@ if __name__ == "__main__":
     parser.add_argument("--apply-work-brief-proposal", nargs="?", const="", help="Apply a reviewed work-brief proposal JSON sidecar and exit")
     parser.add_argument("--force-work-brief-proposal", action="store_true", help="Apply a stale work-brief proposal even if the current brief changed")
     parser.add_argument("--context-health", action="store_true", help="Report health of short-term work context and compacted history")
+    parser.add_argument("--harness-status", action="store_true", help="Report current Roamer harness, permissions, context, work, and observability status")
     parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
     parser.add_argument("--trace-retrospective", nargs="*", help="Evaluate multiple JSONL traces, or omit paths to use recent traces")
     parser.add_argument("--trace-limit", type=int, default=20, help="Maximum recent traces for --trace-retrospective with no paths")
@@ -1078,6 +1086,8 @@ if __name__ == "__main__":
         )
     elif args.context_health:
         print(format_context_health_report())
+    elif args.harness_status:
+        print(format_harness_status(load_config()))
     elif args.trace_report:
         events = load_trace(args.trace_report)
         issues = evaluate_trace_events(events)
@@ -1172,6 +1182,6 @@ if __name__ == "__main__":
             f.write("\n")
         print(f"Wrote harness handoff to {output_path}.")
     elif args.query:
-        run_agent(args.query)
+        run_agent(args.query, run_mode=args.mode)
     else:
         parser.error("--query is required unless a memory, work-context, or trace command is used")
