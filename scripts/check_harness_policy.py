@@ -21,7 +21,7 @@ from agent.harness import (
     skill_metadata_for_path,
     truncate_tool_result,
 )
-from agent.status_report import format_harness_status
+from agent.status_report import format_harness_status, format_tool_policy_report
 
 
 def decision(tool_name, args, settings):
@@ -79,6 +79,8 @@ def main():
         assert decision("clear_work_brief", {}, settings).requires_approval
         assert not decision("propose_work_brief_update", {"source_text": "task: Run tests"}, settings).requires_approval
         assert not decision("context_health_check", {}, settings).requires_approval
+        assert not decision("tool_policy_report", {}, settings).requires_approval
+        assert not decision("recent_traces", {}, settings).requires_approval
         assert decision("apply_work_brief_proposal", {"proposal_json_path": ""}, settings).requires_approval
         assert not decision("harness_status", {}, settings).requires_approval
         write_decision = decision("write_file", {"path": "note.txt", "content": "hi"}, settings)
@@ -164,6 +166,15 @@ def main():
         assert "## Work Brief" in status_report
         assert "## Observability" in status_report
         assert "MCP servers: configured=2, enabled=2" in status_report
+
+        policy_report = format_tool_policy_report(external_config)
+        assert "# Roamer Tool Policy" in policy_report
+        assert "Approval mode:" in policy_report
+        assert "`run_command`: variable" in policy_report
+        assert "`tool_policy_report`: read; approval=no" in policy_report
+        assert "`mcp.docs.search`: network_read" in policy_report
+        assert "`mcp.unknown.bad_risk`: unknown" in policy_report
+        assert "Unlisted external tools are treated as variable/unknown" in policy_report
 
         auto_config = dict(config)
         auto_config["tool_approval_mode"] = "auto"

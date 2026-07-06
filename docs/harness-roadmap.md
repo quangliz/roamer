@@ -122,6 +122,8 @@ Status: first pass implemented.
 - Add `--harness-status` and `harness_status` as a read-only control-plane
   snapshot for permissions, budgets, context, work state, integrations, and
   observability paths.
+- Add `--tool-policy`, `tool_policy_report`, `/policy`, and `/permissions` as
+  a read-only permission surface for local and external tool risk classes.
 - Add explicit run modes: `chat` disables tool binding for pure Q&A, `assist`
   is the default work-support loop, and `act` is a tool-forward mode that still
   honors harness policy and approvals.
@@ -153,6 +155,8 @@ Status: first pass implemented.
 - Move side-effect policy out of individual tools and into the harness.
 - Classify tools as read-only, side effect, network read, sensitive read,
   variable shell execution, or unknown.
+- Expose the effective classification through a local report so approval
+  behavior is inspectable before the model chooses a tool.
 - Require approval for side-effecting tools, sensitive reads, risky or
   unclassified shell commands, sensitive file reads, local/internal page reads,
   and unknown tools.
@@ -241,6 +245,9 @@ Status: first trace-eval pass implemented.
   proposes small updates to config, skills, or `AGENTS.md`.
 - Add offline trace reports through `agent/trace_eval.py` and
   `python3 agent/agent.py --trace-report <trace.jsonl>`.
+- Add recent trace summaries through `--recent-traces`, `recent_traces`,
+  `/traces`, and `/runs` so users can inspect the latest run health before
+  opening individual trace files.
 - Add offline trace retrospectives through
   `python3 agent/agent.py --trace-retrospective [trace.jsonl ...]`.
 - Add local human feedback labels through

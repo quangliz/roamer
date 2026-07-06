@@ -70,6 +70,8 @@ TOOL_POLICY = {
     "context_health_check": ("read", "checks short-term work context health without changing it"),
     "session_recap": ("read", "summarizes current work state, health, and recent context without changing it"),
     "harness_status": ("read", "reports current harness, permissions, context, work, and observability status"),
+    "tool_policy_report": ("read", "reports tool risk classes and approval behavior without changing state"),
+    "recent_traces": ("read", "summarizes recent Roamer traces without executing tools"),
     "apply_work_brief_proposal": ("side_effect", "applies a reviewed work-brief proposal to short-term context"),
     "list_mcp_tools": ("read", "lists tools exposed by configured MCP servers"),
     "call_mcp_tool": ("variable", "invokes a configured MCP tool; approval depends on server and tool policy"),

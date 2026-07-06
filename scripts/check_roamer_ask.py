@@ -37,6 +37,7 @@ def main():
         assert "--choose-mode" in help_result.stdout
         assert "--session-recap" in help_result.stdout
         assert "--commands" in help_result.stdout
+        assert "--recent-traces" in help_result.stdout
 
         invalid_result = run([launcher, "--backend", "cli", "--mode", "launch"])
         assert invalid_result.returncode == 2, invalid_result.stdout
@@ -46,6 +47,16 @@ def main():
         assert quick_status.returncode == 0, quick_status.stdout
         assert '"--harness-status"' in quick_status.stdout
         assert "Ask Clawd:" not in quick_status.stdout
+
+        quick_policy = run([launcher, "--tool-policy"])
+        assert quick_policy.returncode == 0, quick_policy.stdout
+        assert '"--tool-policy"' in quick_policy.stdout
+        assert "Ask Clawd:" not in quick_policy.stdout
+
+        quick_traces = run([launcher, "--recent-traces"])
+        assert quick_traces.returncode == 0, quick_traces.stdout
+        assert '"--recent-traces"' in quick_traces.stdout
+        assert "Ask Clawd:" not in quick_traces.stdout
 
         quick_work = run([launcher, "--work-brief"])
         assert quick_work.returncode == 0, quick_work.stdout
@@ -97,6 +108,24 @@ def main():
         assert slash_status.returncode == 0, slash_status.stdout
         assert '"--harness-status"' in slash_status.stdout
         assert '"--query"' not in slash_status.stdout
+
+        slash_policy = run([launcher, "--backend", "cli"], input="/policy\n")
+        assert slash_policy.returncode == 0, slash_policy.stdout
+        assert '"--tool-policy"' in slash_policy.stdout
+        assert '"--query"' not in slash_policy.stdout
+
+        slash_permissions = run([launcher, "--backend", "cli"], input="/permissions\n")
+        assert slash_permissions.returncode == 0, slash_permissions.stdout
+        assert '"--tool-policy"' in slash_permissions.stdout
+
+        slash_traces = run([launcher, "--backend", "cli"], input="/traces\n")
+        assert slash_traces.returncode == 0, slash_traces.stdout
+        assert '"--recent-traces"' in slash_traces.stdout
+        assert '"--query"' not in slash_traces.stdout
+
+        slash_runs = run([launcher, "--backend", "cli"], input="/runs\n")
+        assert slash_runs.returncode == 0, slash_runs.stdout
+        assert '"--recent-traces"' in slash_runs.stdout
 
         slash_health = run([launcher, "--backend", "cli"], input="/health\n")
         assert slash_health.returncode == 0, slash_health.stdout
@@ -184,6 +213,16 @@ def main():
         assert slash_chat_help_text.returncode == 0, slash_chat_help_text.stdout
         assert '"--query", "/help", "--mode", "chat"' in slash_chat_help_text.stdout
         assert "# Roamer Prompt Commands" not in slash_chat_help_text.stdout
+
+        slash_chat_policy_text = run([launcher, "--backend", "cli"], input="/chat /policy\n")
+        assert slash_chat_policy_text.returncode == 0, slash_chat_policy_text.stdout
+        assert '"--query", "/policy", "--mode", "chat"' in slash_chat_policy_text.stdout
+        assert '"--tool-policy"' not in slash_chat_policy_text.stdout
+
+        slash_chat_traces_text = run([launcher, "--backend", "cli"], input="/chat /traces\n")
+        assert slash_chat_traces_text.returncode == 0, slash_chat_traces_text.stdout
+        assert '"--query", "/traces", "--mode", "chat"' in slash_chat_traces_text.stdout
+        assert '"--recent-traces"' not in slash_chat_traces_text.stdout
 
         env_choose = os.environ.copy()
         env_choose["ROAMER_INPUT_BACKEND"] = "cli"

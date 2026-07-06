@@ -14,6 +14,7 @@ from trace_eval import (
     evaluate_trace_paths,
     export_feedback_fixtures,
     format_harness_handoff,
+    format_recent_trace_summary,
     format_replay_report,
     format_retrospective_report,
     format_trace_report,
@@ -133,6 +134,15 @@ def main():
         assert "Human feedback" in retro
         assert "Bad tool path." in retro
         assert retrospective_recommendations({})[0].startswith("- No recurring")
+
+        recent = format_recent_trace_summary(tmpdir, feedback_path=feedback_path, limit=5)
+        assert "# Roamer Recent Traces" in recent
+        assert "Analyzed: 2" in recent
+        assert "Passed: 1, failed: 1" in recent
+        assert "bad.jsonl" in recent
+        assert "malformed_trace_json" in recent
+        assert "Feedback: fail - Bad tool path." in recent
+        assert "--trace-retrospective" in recent
 
         fixture_path = os.path.join(tmpdir, "fixtures.jsonl")
         export_result = export_feedback_fixtures(

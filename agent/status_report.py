@@ -9,14 +9,14 @@ try:
         format_work_brief,
         load_work_brief_proposal,
     )
-    from harness import HarnessSettings, discover_skills, normalize_run_mode
+    from harness import TOOL_POLICY, HarnessSettings, discover_skills, normalize_run_mode
 except ModuleNotFoundError:
     from .context_state import (
         evaluate_context_health,
         format_work_brief,
         load_work_brief_proposal,
     )
-    from .harness import HarnessSettings, discover_skills, normalize_run_mode
+    from .harness import TOOL_POLICY, HarnessSettings, discover_skills, normalize_run_mode
 
 
 def _enabled(value: Any) -> str:
@@ -71,6 +71,76 @@ def _mcp_status(config: dict) -> tuple[int, int]:
         if isinstance(server, dict) and server.get("enabled", True) is not False:
             enabled += 1
     return len(servers), enabled
+
+
+def _approval_for_risk(risk: str, settings: HarnessSettings) -> str:
+    if risk == "read":
+        return "no"
+    if risk == "network_read":
+        return "yes" if settings.network_read_approval_required else "no"
+    return "yes"
+
+
+def _format_policy_rows(policy: dict[str, tuple[str, str]], settings: HarnessSettings) -> list[str]:
+    if not policy:
+        return ["- none"]
+    rows = []
+    for name in sorted(policy):
+        risk, description = policy[name]
+        approval = _approval_for_risk(risk, settings)
+        rows.append(f"- `{name}`: {risk}; approval={approval}; {description}")
+    return rows
+
+
+def format_tool_policy_report(config: dict) -> str:
+    settings = HarnessSettings.from_config(config)
+    risk_counts: dict[str, int] = {}
+    for risk, _description in TOOL_POLICY.values():
+        risk_counts[risk] = risk_counts.get(risk, 0) + 1
+    for risk, _description in settings.external_tool_policies.values():
+        risk_counts[risk] = risk_counts.get(risk, 0) + 1
+    counts = ", ".join(f"{risk}={risk_counts[risk]}" for risk in sorted(risk_counts)) or "none"
+
+    lines = [
+        "# Roamer Tool Policy",
+        "",
+        "## Runtime",
+        f"- Approval mode: {settings.tool_approval_mode}",
+        f"- Approval timeout: {settings.tool_approval_timeout_seconds}s",
+        f"- Network reads require approval: {_enabled(settings.network_read_approval_required)}",
+        f"- Known local tools: {len(TOOL_POLICY)}",
+        f"- External tool policies: {len(settings.external_tool_policies)}",
+        f"- Risk counts: {counts}",
+        "",
+        "## Risk Classes",
+        "- `read`: local read-only inspection.",
+        "- `network_read`: web or external reads; approval depends on config.",
+        "- `sensitive_read`: local sensitive context such as clipboard, screen, or memory.",
+        "- `side_effect`: writes, launches apps, notifications, memory/work-state mutation.",
+        "- `variable`: dynamic execution where arguments determine risk.",
+        "- `unknown`: fail-closed posture for unclassified tools.",
+        "",
+        "## Local Tools",
+        *_format_policy_rows(TOOL_POLICY, settings),
+    ]
+    if settings.external_tool_policies:
+        lines.extend(
+            [
+                "",
+                "## External Tools",
+                *_format_policy_rows(settings.external_tool_policies, settings),
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            "## Notes",
+            "- This report is read-only and does not call the model.",
+            "- Approval mode decides whether approval candidates ask, auto-allow, or fail closed.",
+            "- Unlisted external tools are treated as variable/unknown by the MCP call gate.",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def format_harness_status(config: dict, cwd: str | None = None) -> str:

@@ -142,10 +142,11 @@ is unavailable, state that limitation and proceed from local evidence.
   `roamer-ask --backend <name>`, `ROAMER_RUN_MODE=chat|assist|act`,
   `roamer-ask --mode <name>`, `ROAMER_CHOOSE_MODE=1`, and
   `roamer-ask --choose-mode`. It also exposes read-only quick actions:
-  `--harness-status`, `--context-health`, `--work-brief`, `--session-recap`,
-  and `--commands`, plus prompt slash commands `/status`, `/health`, `/work`,
-  `/recap`, `/help`, and `/commands`. User-explicit prompt command
-  `/note ...` adds only a short-term working note. User-explicit prompt
+  `--harness-status`, `--tool-policy`, `--recent-traces`, `--context-health`,
+  `--work-brief`, `--session-recap`, and `--commands`, plus prompt slash
+  commands `/status`, `/policy`, `/permissions`, `/traces`, `/runs`,
+  `/health`, `/work`, `/recap`, `/help`, and `/commands`. User-explicit prompt
+  command `/note ...` adds only a short-term working note. User-explicit prompt
   commands `/goal ...`, `/focus ...`, `/task ...`, `/blocker ...`,
   `/decision ...`, and `/done <id>` mutate only the structured work brief.
   Prompt directives `/chat ...`, `/assist ...`, `/act ...`, and

@@ -52,6 +52,7 @@ from trace_eval import (
     evaluate_trace_paths,
     export_feedback_fixtures,
     format_harness_handoff,
+    format_recent_trace_summary,
     format_replay_report,
     format_retrospective_report,
     load_eval_fixtures,
@@ -60,7 +61,7 @@ from trace_eval import (
     format_trace_report,
     load_trace,
 )
-from status_report import format_harness_status
+from status_report import format_harness_status, format_tool_policy_report
 import socket
 
 
@@ -982,7 +983,9 @@ if __name__ == "__main__":
     parser.add_argument("--context-health", action="store_true", help="Report health of short-term work context and compacted history")
     parser.add_argument("--session-recap", action="store_true", help="Print a read-only recap of current work state, health, and recent context")
     parser.add_argument("--harness-status", action="store_true", help="Report current Roamer harness, permissions, context, work, and observability status")
+    parser.add_argument("--tool-policy", action="store_true", help="Report local and external tool risk classes and approval behavior")
     parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
+    parser.add_argument("--recent-traces", action="store_true", help="Summarize recent Roamer traces without calling the model")
     parser.add_argument("--trace-retrospective", nargs="*", help="Evaluate multiple JSONL traces, or omit paths to use recent traces")
     parser.add_argument("--trace-limit", type=int, default=20, help="Maximum recent traces for --trace-retrospective with no paths")
     parser.add_argument("--trace-feedback", type=str, help="Attach human feedback to a Roamer JSONL trace and exit")
@@ -1097,12 +1100,24 @@ if __name__ == "__main__":
         print(format_session_recap())
     elif args.harness_status:
         print(format_harness_status(load_config()))
+    elif args.tool_policy:
+        print(format_tool_policy_report(load_config()))
     elif args.trace_report:
         events = load_trace(args.trace_report)
         issues = evaluate_trace_events(events)
         print(format_trace_report(args.trace_report, events, issues))
         if any(issue.severity == "error" for issue in issues):
             sys.exit(1)
+    elif args.recent_traces:
+        config = load_config()
+        harness_settings = HarnessSettings.from_config(config)
+        print(
+            format_recent_trace_summary(
+                harness_settings.trace_dir,
+                feedback_path=os.path.expanduser(config.get("trace_feedback_path", "~/.roamer/trace_feedback.jsonl")),
+                limit=args.trace_limit,
+            )
+        )
     elif args.trace_feedback:
         config = load_config()
         feedback_path = os.path.expanduser(config.get("trace_feedback_path", "~/.roamer/trace_feedback.jsonl"))

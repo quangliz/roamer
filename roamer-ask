@@ -23,7 +23,7 @@ fi
 usage() {
     cat >&2 <<'EOF'
 Usage: roamer-ask [--backend auto|qt|zenity|cli] [--mode chat|assist|act] [--choose-mode]
-       roamer-ask --harness-status|--context-health|--work-brief|--session-recap
+       roamer-ask --harness-status|--tool-policy|--recent-traces|--context-health|--work-brief|--session-recap
        roamer-ask --commands
 
 Environment:
@@ -62,7 +62,7 @@ while [ "$#" -gt 0 ]; do
             CHOOSE_MODE="1"
             shift
             ;;
-        --harness-status|--context-health|--work-brief|--session-recap|--commands)
+        --harness-status|--tool-policy|--recent-traces|--context-health|--work-brief|--session-recap|--commands)
             if [ -n "$ACTION" ]; then
                 echo "Only one quick action can be used at a time" >&2
                 usage
@@ -140,6 +140,8 @@ prompt_commands_text() {
 
 Read-only:
 - /status: show harness status
+- /policy or /permissions: show tool policy and approvals
+- /traces or /runs: show recent trace health
 - /health: show context health
 - /work: show current work brief
 - /recap: show session recap
@@ -188,6 +190,8 @@ set_query_action() {
     LOWER_ACTION_QUERY="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
     case "$LOWER_ACTION_QUERY" in
         /status|/harness-status) QUERY_ACTION_ARGS=("--harness-status") ;;
+        /policy|/tool-policy|/permissions) QUERY_ACTION_ARGS=("--tool-policy") ;;
+        /traces|/recent-traces|/runs) QUERY_ACTION_ARGS=("--recent-traces") ;;
         /health|/context-health) QUERY_ACTION_ARGS=("--context-health") ;;
         /work|/work-brief) QUERY_ACTION_ARGS=("--work-brief") ;;
         /recap|/session-recap) QUERY_ACTION_ARGS=("--session-recap") ;;

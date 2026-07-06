@@ -23,7 +23,8 @@ from context_state import (
 )
 from mcp_client import call_mcp_tool_from_config, list_mcp_tools_from_config
 from memory import add_memory, forget_memory as delete_memory, format_memory_list, list_memories as recent_memories
-from status_report import format_harness_status
+from status_report import format_harness_status, format_tool_policy_report
+from trace_eval import format_recent_trace_summary
 
 @tool
 def run_command(command: str) -> str:
@@ -326,6 +327,27 @@ def harness_status() -> str:
         return f"Error checking harness status: {e}"
 
 @tool
+def tool_policy_report() -> str:
+    """Report local and external tool risk classes and approval behavior."""
+    try:
+        return format_tool_policy_report(load_config())
+    except Exception as e:
+        return f"Error checking tool policy: {e}"
+
+@tool
+def recent_traces(limit: int = 5) -> str:
+    """Summarize recent Roamer traces without calling the model or executing tools."""
+    try:
+        config = load_config()
+        return format_recent_trace_summary(
+            config.get("trace_dir", "~/.roamer/traces"),
+            feedback_path=config.get("trace_feedback_path", "~/.roamer/trace_feedback.jsonl"),
+            limit=limit,
+        )
+    except Exception as e:
+        return f"Error summarizing recent traces: {e}"
+
+@tool
 def apply_work_brief_proposal(proposal_json_path: str = "", force: bool = False) -> str:
     """Apply a reviewed work-brief proposal JSON sidecar."""
     try:
@@ -536,6 +558,8 @@ ALL_TOOLS = [
     context_health_check,
     session_recap,
     harness_status,
+    tool_policy_report,
+    recent_traces,
     apply_work_brief_proposal,
     list_mcp_tools,
     call_mcp_tool,

@@ -314,6 +314,8 @@ ROAMER_RUN_MODE=chat ./roamer-ask
 ROAMER_CHOOSE_MODE=1 ./roamer-ask
 ./roamer-ask --backend cli --choose-mode
 ./roamer-ask --harness-status
+./roamer-ask --tool-policy
+./roamer-ask --recent-traces
 ./roamer-ask --context-health
 ./roamer-ask --work-brief
 ./roamer-ask --session-recap
@@ -323,9 +325,10 @@ ROAMER_CHOOSE_MODE=1 ./roamer-ask
 `roamer-ask` uses `default_run_mode` unless `ROAMER_RUN_MODE` or `--mode`
 selects `chat`, `assist`, or `act` for that prompt. Use
 `ROAMER_CHOOSE_MODE=1` or `--choose-mode` to pick the mode from the prompt UI
-for a single turn. The status, context-health, work-brief, session-recap, and
-commands quick actions do not open the prompt UI or call the model. From the
-normal prompt, `/status`, `/health`, `/work`, `/recap`, `/help`, and
+for a single turn. The status, tool-policy, recent-traces, context-health,
+work-brief, session-recap, and commands quick actions do not open the prompt UI
+or call the model. From the normal prompt, `/status`, `/policy`,
+`/permissions`, `/traces`, `/runs`, `/health`, `/work`, `/recap`, `/help`, and
 `/commands` run local quick actions and mirror the result to the speech bubble
 when the roamer socket is available. Prompt command `/note ...` adds a
 short-term working note. Prompt commands `/goal ...` or `/focus ...`,
@@ -364,7 +367,9 @@ python3 agent/agent.py --apply-work-brief-proposal --force-work-brief-proposal
 python3 agent/agent.py --context-health
 python3 agent/agent.py --session-recap
 python3 agent/agent.py --harness-status
+python3 agent/agent.py --tool-policy
 python3 agent/agent.py --clear-work-brief
+python3 agent/agent.py --recent-traces
 python3 agent/agent.py --trace-report ~/.roamer/traces/20260706-120000-1234.jsonl
 python3 agent/agent.py --trace-feedback ~/.roamer/traces/20260706-120000-1234.jsonl --feedback-rating fail --feedback-note "Wrong tool path"
 python3 agent/agent.py --trace-retrospective
@@ -415,6 +420,9 @@ working notes, and suggested next step without calling the model.
 snapshot: model and tool budgets, approval mode, context settings, work brief,
 proposal freshness, memory, skills, MCP, traces, eval fixtures, and handoff
 paths.
+`tool_policy_report` and `--tool-policy` list local and external tool risk
+classes plus whether each class is an approval candidate, making Roamer's
+permission posture inspectable before a run.
 When `context_health_in_prompt` is enabled, those warnings are added to the run
 prompt only when issues are present, so Roamer can ask for clarification or
 suggest a brief refresh at the right moment.
@@ -423,6 +431,9 @@ Trace reports are offline harness evals. They inspect a JSONL trace for loop
 budget exhaustion, missing final responses, unsafe tool-policy decisions,
 rejected tools that still executed, and raw Markdown table separators that would
 look wrong in the speech bubble.
+`recent_traces` and `--recent-traces` summarize the latest trace files, pass/fail
+counts, issue codes, feedback labels, and the next trace-retrospective command
+without calling the model.
 
 Trace retrospectives aggregate recent traces and turn recurring failure modes
 into suggested harness follow-ups. This is intentionally local and deterministic

@@ -127,12 +127,32 @@ def canonical_trace_path(path: str) -> str:
     return str(Path(os.path.expanduser(path)).resolve())
 
 
+def _looks_like_trace_path(path: Path) -> bool:
+    lowered = path.name.lower()
+    if any(marker in lowered for marker in ["feedback", "fixture", "fixtures", "eval"]):
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError:
+                    return True
+                return isinstance(item, dict) and "event" in item
+    except OSError:
+        return False
+    return False
+
+
 def discover_trace_paths(trace_dir: str, limit: int = 20) -> list[str]:
     root = Path(os.path.expanduser(trace_dir))
     if not root.is_dir():
         return []
     paths = sorted(
-        (path for path in root.glob("*.jsonl") if path.is_file()),
+        (path for path in root.glob("*.jsonl") if path.is_file() and _looks_like_trace_path(path)),
         key=lambda path: path.stat().st_mtime,
         reverse=True,
     )
@@ -871,4 +891,88 @@ def format_retrospective_report(paths: list[str], aggregate: dict[str, Any]) -> 
 
     lines.append("\nSuggested harness follow-ups:")
     lines.extend(retrospective_recommendations(issue_counts))
+    return "\n".join(lines)
+
+
+def _preview_query(events: list[dict[str, Any]], max_chars: int = 80) -> str:
+    run_start = _last_event(events, "run_start")
+    query = str(run_start.get("query") or "").strip()
+    if len(query) <= max_chars:
+        return query
+    return query[: max_chars - 3].rstrip() + "..."
+
+
+def format_recent_trace_summary(
+    trace_dir: str,
+    feedback_path: str = "",
+    limit: int = 5,
+) -> str:
+    paths = discover_trace_paths(trace_dir, limit=limit)
+    feedback = load_trace_feedback(feedback_path) if feedback_path else []
+    feedback_map = latest_feedback_by_trace(feedback)
+    aggregate = evaluate_trace_paths(paths, feedback=feedback)
+
+    lines = [
+        "# Roamer Recent Traces",
+        "",
+        f"Trace dir: {os.path.expanduser(trace_dir)}",
+        f"Limit: {max(1, int(limit))}",
+        f"Analyzed: {aggregate.get('trace_count', 0)}",
+        f"Passed: {aggregate.get('passed', 0)}, failed: {aggregate.get('failed', 0)}",
+    ]
+    totals = aggregate.get("totals", {})
+    if totals:
+        lines.append(
+            "Totals: "
+            f"events={totals.get('events', 0)}, "
+            f"model_calls={totals.get('model_calls', 0)}, "
+            f"tool_rounds={totals.get('tool_rounds', 0)}, "
+            f"tool_calls={totals.get('tool_calls', 0)}, "
+            f"approvals={totals.get('approvals', 0)}, "
+            f"errors={totals.get('errors', 0)}"
+        )
+
+    issue_counts = aggregate.get("issue_counts", {})
+    lines.append("Issues: " + _format_counts(issue_counts))
+    feedback_counts = aggregate.get("feedback_counts", {})
+    if feedback_counts:
+        lines.append("Feedback: " + _format_counts(feedback_counts))
+
+    lines.extend(["", "## Recent Runs", ""])
+    if not paths:
+        lines.append("- none")
+    for result in aggregate.get("traces", []):
+        path = result["path"]
+        events = load_trace(path)
+        summary = result.get("summary", {})
+        issues = result.get("issues", [])
+        status = "PASS" if not issues else "FAIL"
+        query = _preview_query(events) or "(no query)"
+        basename = Path(path).name
+        lines.append(
+            f"- {status} {basename}: {query} "
+            f"(events={summary.get('events', 0)}, tools={summary.get('tool_calls', 0)}, "
+            f"approvals={summary.get('approvals', 0)})"
+        )
+        if issues:
+            codes = ", ".join(issue.code for issue in issues[:3])
+            if len(issues) > 3:
+                codes += f", +{len(issues) - 3} more"
+            lines.append(f"  Issues: {codes}")
+        feedback = feedback_map.get(canonical_trace_path(path))
+        if feedback:
+            note = f" - {feedback.note}" if feedback.note else ""
+            lines.append(f"  Feedback: {feedback.rating}{note}")
+
+    lines.extend(["", "## Suggested Next Step", ""])
+    if issue_counts:
+        top_code = sorted(issue_counts.items(), key=lambda item: (-item[1], item[0]))[0][0]
+        recommendation = ISSUE_RECOMMENDATIONS.get(
+            top_code,
+            "Inspect representative traces and decide whether this belongs in config, a skill, or project guidance.",
+        )
+        lines.append(f"- Review `{top_code}`: {recommendation}")
+    else:
+        lines.append("- Keep collecting traces; label misses with `--trace-feedback` when a run is wrong.")
+    lines.append("- Use `python3 agent/agent.py --trace-retrospective` for a deeper aggregate report.")
     return "\n".join(lines)
