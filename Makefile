@@ -1,37 +1,22 @@
 # Roamer — lightweight desktop pet
 # Dependencies: libx11-dev libxext-dev libxfixes-dev libxrender-dev libcairo2-dev libpango1.0-dev
 
-CC       ?= gcc
-CFLAGS   ?= -O2 -Wall -Wextra
-PKG       = x11 xext xfixes xrender cairo pangocairo
-PKG_LIBS  = $(shell pkg-config --libs $(PKG)) -lm
-PKG_CF    = $(shell pkg-config --cflags $(PKG))
-CFLAGS   += $(PKG_CF)
 AGENT_PYTHON ?= $(shell if [ -x venv/bin/python ]; then echo venv/bin/python; elif [ -x "$(HOME)/.roamer/venv/bin/python" ]; then echo "$(HOME)/.roamer/venv/bin/python"; else echo python3; fi)
 
 PREFIX   ?= /usr/local
 BIN       = roamer
-SRCDIR    = src
-OBJDIR    = build
-
-SRCS      = $(wildcard $(SRCDIR)/*.c)
-OBJS      = $(patsubst $(SRCDIR)/%.c,$(OBJDIR)/%.o,$(SRCS))
 
 .PHONY: all clean install uninstall install-deps test smoke
 
 all: $(BIN)
 
-$(BIN): $(OBJS)
-	$(CC) $(CFLAGS) -o $@ $^ $(PKG_LIBS)
-
-$(OBJDIR)/%.o: $(SRCDIR)/%.c | $(OBJDIR)
-	$(CC) $(CFLAGS) -c -o $@ $<
-
-$(OBJDIR):
-	mkdir -p $(OBJDIR)
+$(BIN):
+	cargo build --release
+	cp target/release/$(BIN) $(BIN)
 
 clean:
-	rm -rf $(OBJDIR) $(BIN)
+	cargo clean
+	rm -f $(BIN)
 	find agent scripts -type d -name __pycache__ -prune -exec rm -rf {} +
 
 test: all

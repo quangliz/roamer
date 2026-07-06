@@ -1,0 +1,15 @@
+[package]
+name = "roamer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+x11 = { version = "2.21", features = ["xlib", "xfixes", "xrender"] }
+cairo-rs = { version = "0.20", features = ["xlib", "use_glib"] }
+cairo-sys-rs = { version = "0.20", features = ["xlib"] }
+pango = { version = "0.20" }
+pangocairo = { version = "0.20" }
+glib = { version = "0.20" }
+libc = "0.2"
+nix = { version = "0.29", features = ["signal", "fs", "process", "term", "poll"] }
+rand = "0.8"
