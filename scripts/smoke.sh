@@ -56,6 +56,8 @@ PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
     --socket "$SOCKET_PATH" text "Tóm tắt tiếng Việt ổn chứ? 🌊🦀"
 PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
+    --socket "$SOCKET_PATH" emote happy --seconds 1
+PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
     --socket "$SOCKET_PATH" state done
 
 sleep 0.2

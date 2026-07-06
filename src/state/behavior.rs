@@ -5,6 +5,13 @@ use std::process::Command;
 pub fn roamer_update(r: &mut Roamer, screen_width: i32) {
     r.tick += 1;
 
+    if !r.emote_slug.is_empty() && r.emote_timer > 0 {
+        r.emote_timer -= 1;
+        if r.emote_timer == 0 {
+            r.emote_slug.clear();
+        }
+    }
+
     // speech countdown
     if r.speech_active && r.speech_timer > 0 {
         r.speech_timer -= 1;

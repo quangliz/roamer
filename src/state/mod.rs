@@ -6,7 +6,7 @@ pub const FRAME_US: u32 = 1_000_000 / TARGET_FPS;
 pub const WIN_HEIGHT: i32 = 240;
 pub const SPRITE_SCALE: i32 = 3;
 pub const CHAR_W: i32 = 24 * SPRITE_SCALE;
-pub const CHAR_H: i32 = 20 * SPRITE_SCALE;
+pub const CHAR_H: i32 = 24 * SPRITE_SCALE;
 pub const SPEECH_SECONDS: i32 = 30;
 pub const SPEECH_TIMER: i32 = (TARGET_FPS as i32) * SPEECH_SECONDS;
 
@@ -61,6 +61,10 @@ pub struct Roamer {
     pub speech_text: String,
     pub speech_active: bool,
     pub speech_timer: i32,
+
+    // optional asset-backed mascot emote
+    pub emote_slug: String,
+    pub emote_timer: i32,
 }
 
 impl Roamer {
@@ -84,6 +88,8 @@ impl Roamer {
             speech_text: String::new(),
             speech_active: false,
             speech_timer: 0,
+            emote_slug: String::new(),
+            emote_timer: 0,
         };
         // Set initial random blink timer
         r.blink_timer = r.rand_range(80, 200);

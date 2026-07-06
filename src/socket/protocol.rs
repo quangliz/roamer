@@ -1,3 +1,4 @@
+use crate::mascot::normalize_emote_slug;
 use crate::state::RoamerState;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -5,6 +6,13 @@ pub enum SocketCommand {
     State(RoamerState),
     Music(bool),
     Text(String),
+    Emote(PetEmoteCommand),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PetEmoteCommand {
+    pub slug: Option<String>,
+    pub duration_frames: Option<i32>,
 }
 
 pub fn parse_command(line: &str) -> Option<SocketCommand> {
@@ -21,6 +29,8 @@ pub fn parse_command(line: &str) -> Option<SocketCommand> {
     } else if let Some(music_str) = line.strip_prefix("MUSIC ") {
         let music = music_str.trim() == "1";
         Some(SocketCommand::Music(music))
+    } else if let Some(emote_str) = line.strip_prefix("EMOTE ") {
+        parse_emote_command(emote_str)
     } else if let Some(hex_str) = line.strip_prefix("TEXT ") {
         if let Some(bytes) = decode_hex(hex_str.trim()) {
             // Validate and convert UTF-8
@@ -39,6 +49,31 @@ pub fn parse_command(line: &str) -> Option<SocketCommand> {
     } else {
         None
     }
+}
+
+fn parse_emote_command(input: &str) -> Option<SocketCommand> {
+    let mut parts = input.split_whitespace();
+    let slug = normalize_emote_slug(parts.next()?)?;
+    let duration_frames = match parts.next() {
+        Some(raw) => {
+            let frames = raw.parse::<i32>().ok()?;
+            if frames <= 0 {
+                None
+            } else {
+                Some(frames.min(20 * 60 * 10))
+            }
+        }
+        None => None,
+    };
+    if parts.next().is_some() {
+        return None;
+    }
+
+    let slug = if slug == "clear" { None } else { Some(slug) };
+    Some(SocketCommand::Emote(PetEmoteCommand {
+        slug,
+        duration_frames,
+    }))
 }
 
 fn decode_hex(hex: &str) -> Option<Vec<u8>> {
@@ -90,6 +125,38 @@ mod tests {
             parse_command("MUSIC anything-else"),
             Some(SocketCommand::Music(false))
         );
+    }
+
+    #[test]
+    fn parses_emote_commands() {
+        assert_eq!(
+            parse_command("EMOTE happy"),
+            Some(SocketCommand::Emote(PetEmoteCommand {
+                slug: Some("happy".to_string()),
+                duration_frames: None,
+            }))
+        );
+        assert_eq!(
+            parse_command("EMOTE clawd-working-typing.svg 120"),
+            Some(SocketCommand::Emote(PetEmoteCommand {
+                slug: Some("working-typing".to_string()),
+                duration_frames: Some(120),
+            }))
+        );
+        assert_eq!(
+            parse_command("EMOTE clear"),
+            Some(SocketCommand::Emote(PetEmoteCommand {
+                slug: None,
+                duration_frames: None,
+            }))
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_emote_commands() {
+        assert_eq!(parse_command("EMOTE ../happy"), None);
+        assert_eq!(parse_command("EMOTE happy soon"), None);
+        assert_eq!(parse_command("EMOTE happy 20 extra"), None);
     }
 
     #[test]

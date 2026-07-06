@@ -13,7 +13,8 @@ UTF-8 speech text layout.
 
 ## Features
 
-- Pixel-art desktop pet rendered with Cairo.
+- SVG-first desktop pet rendered from `assets/pets/*.svg` through Cairo/librsvg.
+- Pixel-art mascot frames kept as a fallback if an SVG asset cannot be loaded.
 - UTF-8 speech bubble rendering through Pango/Cairo.
 - Transparent, borderless, sticky X11 dock-style window.
 - Input shape follows the character, so only the sprite area receives hover
@@ -49,7 +50,8 @@ UTF-8 speech text layout.
 |   |-- state/            # Movement and animation state transitions
 |   |-- drawing/          # Cairo/Pango rendering and speech bubble
 |   |-- daemon/           # PID files, signals, daemon fork
-|   `-- mascot/           # Pixel-art frames and palette
+|   `-- mascot/           # Pixel-art frames, SVG assets, and palette
+|-- assets/pets/          # Asset-backed Clawd emotes
 |-- src_c/                # Archived C implementation/reference
 `-- agent/
     |-- agent.py          # LangGraph/OpenAI agent runner
@@ -72,7 +74,7 @@ Native build dependencies:
 ```bash
 sudo apt install build-essential cargo rustc pkg-config \
   libx11-dev libxext-dev libxfixes-dev libxrender-dev libcairo2-dev \
-  libpango1.0-dev
+  libpango1.0-dev librsvg2-dev
 ```
 
 The crate uses Rust 2024 edition, so use Rust 1.85 or newer.
@@ -543,6 +545,9 @@ STATE looping
 STATE streaming
 STATE done
 STATE idle
+EMOTE happy
+EMOTE working-typing 120
+EMOTE clear
 TEXT <utf8 bytes encoded as lowercase hex>
 ```
 
@@ -553,6 +558,10 @@ State meanings:
 - `streaming`: show the typing animation while model text is streaming.
 - `done`: show the happy completion pose briefly, then return to walking.
 - `idle`: return to walking.
+- `EMOTE`: show an SVG emote from `assets/pets`. Names may be slugs like
+  `happy`, full filenames like `clawd-happy.svg`, or `clear`. The optional
+  second argument is a frame count at 20 FPS; without it the emote remains
+  until another emote or `EMOTE clear`.
 - `TEXT`: show a temporary speech bubble above the roamer.
 
 Speech bubbles remain visible for 30 seconds after the latest text update. The
@@ -640,6 +649,8 @@ Manual socket control examples:
 
 ```bash
 python3 scripts/roamerctl.py state thinking
+python3 scripts/roamerctl.py emotes
+python3 scripts/roamerctl.py emote happy --seconds 3
 python3 scripts/roamerctl.py text "hello from the harness"
 python3 scripts/roamerctl.py state done
 ```

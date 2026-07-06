@@ -1,5 +1,5 @@
 # Roamer — lightweight desktop pet
-# Dependencies: cargo rustc libx11-dev libxext-dev libxfixes-dev libxrender-dev libcairo2-dev libpango1.0-dev
+# Dependencies: cargo rustc libx11-dev libxext-dev libxfixes-dev libxrender-dev libcairo2-dev libpango1.0-dev librsvg2-dev
 
 AGENT_PYTHON ?= $(shell if [ -x venv/bin/python ]; then echo venv/bin/python; elif [ -x "$(HOME)/.roamer/venv/bin/python" ]; then echo "$(HOME)/.roamer/venv/bin/python"; else echo python3; fi)
 
@@ -49,6 +49,8 @@ install: $(BIN)
 	install -m755 $(BIN) $(INSTALL_DIR)/bin/$(BIN)
 	install -m755 roamer-ask $(INSTALL_DIR)/bin/roamer-ask
 	cp -r agent $(INSTALL_DIR)/
+	mkdir -p $(INSTALL_DIR)/assets
+	cp -r assets/pets $(INSTALL_DIR)/assets/
 	mkdir -p $(HOME)/.local/bin
 	ln -sf $(INSTALL_DIR)/bin/$(BIN) $(HOME)/.local/bin/$(BIN)
 	ln -sf $(INSTALL_DIR)/bin/roamer-ask $(HOME)/.local/bin/roamer-ask

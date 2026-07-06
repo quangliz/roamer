@@ -113,6 +113,15 @@ impl SocketServer {
             SocketCommand::Music(music) => {
                 r.music_playing = music;
             }
+            SocketCommand::Emote(emote) => {
+                if let Some(slug) = emote.slug {
+                    r.emote_slug = slug;
+                    r.emote_timer = emote.duration_frames.unwrap_or(0);
+                } else {
+                    r.emote_slug.clear();
+                    r.emote_timer = 0;
+                }
+            }
             SocketCommand::Text(text) => {
                 r.speech_text = text;
                 r.speech_active = true;

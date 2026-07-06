@@ -1,5 +1,7 @@
+pub mod assets;
 pub mod frames;
 
+pub use assets::{draw_pet_asset, normalize_emote_slug};
 pub use frames::{
     SPR_BLINK, SPR_CODING, SPR_DONE, SPR_IDLE, SPR_JUMP, SPR_LOADING1, SPR_LOADING2, SPR_LOADING3,
     SPR_MUSIC1, SPR_MUSIC2, SPR_SIT, SPR_SLEEP, SPR_THINKING, SPR_TYPING1, SPR_TYPING2,

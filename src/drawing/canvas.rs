@@ -4,8 +4,9 @@ use crate::mascot::{
     PALETTE, SPR_BLINK, SPR_DONE, SPR_H, SPR_IDLE, SPR_JUMP, SPR_LOADING1, SPR_LOADING2,
     SPR_LOADING3, SPR_MUSIC1, SPR_MUSIC2, SPR_SIT, SPR_SLEEP, SPR_THINKING, SPR_TYPING1,
     SPR_TYPING2, SPR_TYPING3, SPR_TYPING4, SPR_W, SPR_WALK1, SPR_WALK2, SpriteFrame,
+    draw_pet_asset,
 };
-use crate::state::{Roamer, RoamerState, SPRITE_SCALE};
+use crate::state::{CHAR_H, CHAR_W, Roamer, RoamerState, SPRITE_SCALE};
 use pangocairo::functions::show_layout;
 
 const PX: f64 = SPRITE_SCALE as f64;
@@ -74,6 +75,45 @@ fn sprite_color(pixel: u8) -> Color {
             let color = &PALETTE[pixel as usize];
             (color.r, color.g, color.b, color.a)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::active_pet_asset_slug;
+    use crate::mascot::assets::pet_asset_exists;
+    use crate::state::{Roamer, RoamerState};
+
+    #[test]
+    fn built_in_states_map_to_existing_svg_assets() {
+        let mut r = Roamer::new(0.0);
+        for state in [
+            RoamerState::Walking,
+            RoamerState::Idle,
+            RoamerState::Looking,
+            RoamerState::Jumping,
+            RoamerState::Sleeping,
+            RoamerState::Sitting,
+            RoamerState::Thinking,
+            RoamerState::Looping,
+            RoamerState::Hover,
+            RoamerState::Speaking,
+            RoamerState::Streaming,
+            RoamerState::Done,
+        ] {
+            r.state = state;
+            r.music_playing = false;
+            r.emote_slug.clear();
+            let slug = active_pet_asset_slug(&r).expect("state should have an SVG asset");
+            assert!(
+                pet_asset_exists(slug),
+                "missing SVG asset for {state:?}: {slug}"
+            );
+        }
+
+        r.music_playing = true;
+        assert_eq!(active_pet_asset_slug(&r), Some("music"));
+        assert!(pet_asset_exists("music"));
     }
 }
 
@@ -326,97 +366,139 @@ fn draw_terminal_control(
     draw_ascii_label(cr, label, x + 6.0, y + 2.0, w - 8.0, 8, UI_TEXT);
 }
 
+fn active_pet_asset_slug(r: &Roamer) -> Option<&str> {
+    if !r.emote_slug.is_empty() {
+        return Some(r.emote_slug.as_str());
+    }
+
+    if r.music_playing {
+        return Some("music");
+    }
+
+    match r.state {
+        RoamerState::Walking => Some("crab-walking"),
+        RoamerState::Idle => Some("idle-living"),
+        RoamerState::Looking => Some("peeking"),
+        RoamerState::Jumping => Some("happy"),
+        RoamerState::Sleeping => Some("sleeping"),
+        RoamerState::Sitting => Some("static-base"),
+        RoamerState::Thinking => Some("working-thinking"),
+        RoamerState::Looping => Some("working-tool-calling"),
+        RoamerState::Hover => Some("waving"),
+        RoamerState::Speaking => Some("smile"),
+        RoamerState::Streaming => Some("working-typing"),
+        RoamerState::Done => Some("happy"),
+    }
+}
+
 pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
     let base_x = r.x;
     let base_y = r.y + r.jump_y;
     let flip = r.direction == -1;
+    let asset_w = CHAR_W as f64;
+    let asset_h = CHAR_H as f64;
+    let asset_drawn = active_pet_asset_slug(r)
+        .map(|slug| draw_pet_asset(cr, slug, base_x, base_y, asset_w, asset_h, flip))
+        .unwrap_or(false);
 
-    // Draw shadow
-    draw_shadow(cr, r.x, r.y, r.jump_y);
+    if !asset_drawn {
+        let sprite_y = base_y + (CHAR_H as f64) - (SPR_H as f64) * PX;
 
-    // Pick sprite frame
-    let sprite = match r.state {
-        RoamerState::Walking => {
-            if r.music_playing {
-                if (r.tick / 8) % 2 == 0 {
-                    &SPR_MUSIC1
-                } else {
-                    &SPR_MUSIC2
-                }
-            } else {
-                if (r.tick / 8) % 2 == 0 {
-                    &SPR_WALK1
-                } else {
-                    &SPR_WALK2
-                }
-            }
-        }
-        RoamerState::Looping => {
-            let idx = (r.tick / 6) % 3;
-            if idx == 0 {
-                &SPR_LOADING1
-            } else if idx == 1 {
-                &SPR_LOADING2
-            } else {
-                &SPR_LOADING3
-            }
-        }
-        RoamerState::Idle | RoamerState::Looking | RoamerState::Hover | RoamerState::Speaking => {
-            if r.music_playing {
-                if (r.tick / 8) % 2 == 0 {
-                    &SPR_MUSIC1
-                } else {
-                    &SPR_MUSIC2
-                }
-            } else {
-                if r.is_blinking { &SPR_BLINK } else { &SPR_IDLE }
-            }
-        }
-        RoamerState::Jumping => &SPR_JUMP,
-        RoamerState::Sleeping => {
-            if r.music_playing {
-                if (r.tick / 8) % 2 == 0 {
-                    &SPR_MUSIC1
-                } else {
-                    &SPR_MUSIC2
-                }
-            } else {
-                draw_sleep_zs(cr, r, base_x, base_y);
-                &SPR_SLEEP
-            }
-        }
-        RoamerState::Sitting => {
-            if r.music_playing {
-                if (r.tick / 8) % 2 == 0 {
-                    &SPR_MUSIC1
-                } else {
-                    &SPR_MUSIC2
-                }
-            } else {
-                if r.is_blinking { &SPR_BLINK } else { &SPR_SIT }
-            }
-        }
-        RoamerState::Thinking => {
-            draw_thought_dots(cr, r, base_x, base_y);
-            &SPR_THINKING
-        }
-        RoamerState::Done => {
-            draw_sparkles(cr, r, base_x, base_y);
-            &SPR_DONE
-        }
-        RoamerState::Streaming => {
-            let idx = (r.tick / 3) % 4;
-            draw_data_particles(cr, r, base_x, base_y);
-            match idx {
-                0 => &SPR_TYPING1,
-                1 => &SPR_TYPING2,
-                2 => &SPR_TYPING3,
-                _ => &SPR_TYPING4,
-            }
-        }
-    };
+        // Draw shadow
+        draw_shadow(
+            cr,
+            r.x,
+            r.y + (CHAR_H as f64) - (SPR_H as f64) * PX,
+            r.jump_y,
+        );
 
-    draw_sprite(cr, sprite, base_x, base_y, flip);
+        // Pick sprite frame
+        let sprite = match r.state {
+            RoamerState::Walking => {
+                if r.music_playing {
+                    if (r.tick / 8) % 2 == 0 {
+                        &SPR_MUSIC1
+                    } else {
+                        &SPR_MUSIC2
+                    }
+                } else {
+                    if (r.tick / 8) % 2 == 0 {
+                        &SPR_WALK1
+                    } else {
+                        &SPR_WALK2
+                    }
+                }
+            }
+            RoamerState::Looping => {
+                let idx = (r.tick / 6) % 3;
+                if idx == 0 {
+                    &SPR_LOADING1
+                } else if idx == 1 {
+                    &SPR_LOADING2
+                } else {
+                    &SPR_LOADING3
+                }
+            }
+            RoamerState::Idle
+            | RoamerState::Looking
+            | RoamerState::Hover
+            | RoamerState::Speaking => {
+                if r.music_playing {
+                    if (r.tick / 8) % 2 == 0 {
+                        &SPR_MUSIC1
+                    } else {
+                        &SPR_MUSIC2
+                    }
+                } else {
+                    if r.is_blinking { &SPR_BLINK } else { &SPR_IDLE }
+                }
+            }
+            RoamerState::Jumping => &SPR_JUMP,
+            RoamerState::Sleeping => {
+                if r.music_playing {
+                    if (r.tick / 8) % 2 == 0 {
+                        &SPR_MUSIC1
+                    } else {
+                        &SPR_MUSIC2
+                    }
+                } else {
+                    draw_sleep_zs(cr, r, base_x, sprite_y);
+                    &SPR_SLEEP
+                }
+            }
+            RoamerState::Sitting => {
+                if r.music_playing {
+                    if (r.tick / 8) % 2 == 0 {
+                        &SPR_MUSIC1
+                    } else {
+                        &SPR_MUSIC2
+                    }
+                } else {
+                    if r.is_blinking { &SPR_BLINK } else { &SPR_SIT }
+                }
+            }
+            RoamerState::Thinking => {
+                draw_thought_dots(cr, r, base_x, sprite_y);
+                &SPR_THINKING
+            }
+            RoamerState::Done => {
+                draw_sparkles(cr, r, base_x, sprite_y);
+                &SPR_DONE
+            }
+            RoamerState::Streaming => {
+                let idx = (r.tick / 3) % 4;
+                draw_data_particles(cr, r, base_x, sprite_y);
+                match idx {
+                    0 => &SPR_TYPING1,
+                    1 => &SPR_TYPING2,
+                    2 => &SPR_TYPING3,
+                    _ => &SPR_TYPING4,
+                }
+            }
+        };
+
+        draw_sprite(cr, sprite, base_x, sprite_y, flip);
+    }
 
     // Draw speech bubble if active
     let mut speech = SpeechLayout::default();
