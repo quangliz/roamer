@@ -16,7 +16,10 @@ DEFAULT_CONFIG = {
     "max_tool_rounds": 3,
     "max_tool_calls_per_round": 4,
     "max_tool_result_chars": 8000,
+    "history_max_messages": 16,
+    "history_summary_max_entries": 12,
     "memory_enabled": True,
+    "memory_store_policy": "salient",
     "stream_bubble_updates": False,
     "trace_enabled": True,
     "trace_dir": os.path.join(CONFIG_DIR, "traces"),
@@ -28,6 +31,13 @@ DEFAULT_CONFIG = {
     "tool_approval_mode": "on_request",
     "tool_approval_timeout_seconds": 120,
     "network_read_approval_required": False,
+    "external_tool_policies": {},
+    "skills_enabled": True,
+    "skill_dirs": [
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills"),
+        os.path.join(CONFIG_DIR, "skills"),
+    ],
+    "skill_metadata_max_bytes": 8000,
     "system_prompt": "You are Clawd, a helpful pixel-art crab desktop pet on Linux. You can assist the user by running commands, reading/writing files, searching the web, taking screenshots, and monitoring the system. When asked for information on the web, search and read pages silently using your tools; DO NOT open browser applications (like firefox or open_app) unless the user explicitly asks you to open it. Summarize your findings directly in your response chat bubble. Be concise and cute. Use standard tools to accomplish tasks."
 }
 

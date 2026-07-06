@@ -11,7 +11,9 @@ from agent.harness import (
     HarnessSettings,
     RunTracer,
     build_harness_context,
+    discover_skills,
     evaluate_tool_call,
+    get_tool_policy,
     request_tool_approval,
     truncate_tool_result,
 )
@@ -34,6 +36,9 @@ def main():
         context = build_harness_context(settings, ROOT_DIR)
         assert "Harness operating model" in context
         assert "Local tool policy hints" in context
+        assert "Available local skills" in context
+        assert "research-with-citations" in context
+        assert "Workspace Brief" not in context
 
         assert not decision("run_command", {"command": "ls -la"}, settings).requires_approval
         assert not decision("run_command", {"command": "git status --short"}, settings).requires_approval
@@ -50,10 +55,39 @@ def main():
         assert decision("get_clipboard", {}, settings).requires_approval
         assert decision("set_clipboard", {"text": "hi"}, settings).requires_approval
         assert decision("capture_and_analyze_screen", {}, settings).requires_approval
+        assert decision("list_memories", {"limit": 10}, settings).requires_approval
+        assert decision("remember_note", {"note": "Remember this."}, settings).requires_approval
+        assert decision("forget_memory", {"memory_id": 1}, settings).requires_approval
 
         assert not decision("web_search", {"query": "agent harness"}, settings).requires_approval
         assert not decision("read_web_page", {"url": "https://example.com"}, settings).requires_approval
         assert decision("read_web_page", {"url": "http://localhost:8000"}, settings).requires_approval
+
+        external_config = dict(config)
+        external_config["external_tool_policies"] = {
+            "mcp.docs.search": {
+                "risk": "network_read",
+                "description": "searches an external docs MCP server",
+            },
+            "mcp.calendar.create_event": {
+                "risk": "side_effect",
+                "description": "creates calendar events through MCP",
+            },
+            "mcp.unknown.bad_risk": {
+                "risk": "telepathy",
+                "description": "invalid risk should fail closed",
+            },
+        }
+        external_settings = HarnessSettings.from_config(external_config)
+        external_policy = get_tool_policy(external_settings)
+        assert external_policy["mcp.docs.search"][0] == "network_read"
+        assert external_policy["mcp.unknown.bad_risk"][0] == "unknown"
+        assert not decision("mcp.docs.search", {"query": "roamer"}, external_settings).requires_approval
+        assert decision("mcp.calendar.create_event", {"title": "Focus"}, external_settings).requires_approval
+        assert decision("mcp.unknown.bad_risk", {}, external_settings).requires_approval
+        external_context = build_harness_context(external_settings, ROOT_DIR)
+        assert "mcp.docs.search" in external_context
+        assert "External tool policies came from config" in external_context
 
         auto_config = dict(config)
         auto_config["tool_approval_mode"] = "auto"
@@ -73,6 +107,10 @@ def main():
         assert truncated and len(shortened) <= 8000
         tiny, tiny_truncated = truncate_tool_result("x" * 20000, 20)
         assert tiny_truncated and len(tiny) <= 20
+
+        skills = discover_skills(settings)
+        skill_names = {skill.name for skill in skills}
+        assert {"research-with-citations", "workspace-brief", "debugging-note", "screen-help"}.issubset(skill_names)
 
     print("harness policy checks passed")
 

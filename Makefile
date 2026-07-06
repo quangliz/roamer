@@ -7,6 +7,7 @@ PKG       = x11 xext xfixes xrender cairo pangocairo
 PKG_LIBS  = $(shell pkg-config --libs $(PKG)) -lm
 PKG_CF    = $(shell pkg-config --cflags $(PKG))
 CFLAGS   += $(PKG_CF)
+AGENT_PYTHON ?= $(shell if [ -x venv/bin/python ]; then echo venv/bin/python; elif [ -x "$(HOME)/.roamer/venv/bin/python" ]; then echo "$(HOME)/.roamer/venv/bin/python"; else echo python3; fi)
 
 PREFIX   ?= /usr/local
 BIN       = roamer
@@ -39,6 +40,9 @@ test: all
 	bash -n roamer-ask scripts/smoke.sh
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/roamerctl.py --help >/dev/null
 	PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_harness_policy.py
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/check_trace_eval.py
+	PYTHONDONTWRITEBYTECODE=1 $(AGENT_PYTHON) scripts/check_context_state.py
+	PYTHONDONTWRITEBYTECODE=1 $(AGENT_PYTHON) scripts/check_memory_lifecycle.py
 	./scripts/smoke.sh
 
 smoke: all

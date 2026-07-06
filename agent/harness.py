@@ -19,12 +19,26 @@ except ModuleNotFoundError:
     from .config import CONFIG_DIR
 
 
+AGENT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_PROJECT_DOC_FILENAMES = ["AGENTS.override.md", "AGENTS.md"]
 DEFAULT_PROJECT_DOC_MAX_BYTES = 24_000
 DEFAULT_TOOL_RESULT_MAX_CHARS = 8_000
 DEFAULT_TRACE_PREVIEW_CHARS = 1_000
 DEFAULT_TOOL_APPROVAL_MODE = "on_request"
 DEFAULT_TOOL_APPROVAL_TIMEOUT_SECONDS = 120
+DEFAULT_SKILL_METADATA_MAX_BYTES = 8_000
+DEFAULT_SKILL_DIRS = [
+    os.path.join(AGENT_DIR, "skills"),
+    os.path.join(CONFIG_DIR, "skills"),
+]
+VALID_TOOL_RISKS = {
+    "read",
+    "side_effect",
+    "network_read",
+    "sensitive_read",
+    "variable",
+    "unknown",
+}
 
 TOOL_POLICY = {
     "run_command": ("variable", "shell execution; risky or unclassified commands require harness approval"),
@@ -35,6 +49,12 @@ TOOL_POLICY = {
     "get_clipboard": ("sensitive_read", "reads clipboard contents"),
     "set_clipboard": ("side_effect", "changes clipboard contents"),
     "notify": ("side_effect", "sends a desktop notification"),
+    "list_memories": ("sensitive_read", "reads Roamer long-term memories"),
+    "forget_memory": ("side_effect", "deletes a Roamer long-term memory"),
+    "remember_note": ("side_effect", "stores a user-approved long-term memory"),
+    "list_working_notes": ("read", "reads short-term Roamer working notes"),
+    "add_working_note": ("side_effect", "adds a short-term Roamer working note"),
+    "clear_working_notes": ("side_effect", "clears short-term Roamer working notes"),
     "capture_and_analyze_screen": ("sensitive_read", "captures the visible desktop"),
     "get_system_info": ("read", "reads local system utilization"),
     "web_search": ("network_read", "searches the web"),
@@ -177,6 +197,31 @@ def _config_list(config: dict, key: str, default: list[str]) -> list[str]:
     return list(default)
 
 
+def _config_tool_policies(config: dict) -> dict[str, tuple[str, str]]:
+    raw = config.get("external_tool_policies", {})
+    if not isinstance(raw, dict):
+        return {}
+
+    policies: dict[str, tuple[str, str]] = {}
+    for name, metadata in raw.items():
+        tool_name = str(name).strip()
+        if not tool_name:
+            continue
+        risk = "unknown"
+        description = "external tool policy from config"
+        if isinstance(metadata, dict):
+            risk = str(metadata.get("risk", risk)).strip().lower()
+            description = str(metadata.get("description", description)).strip()
+        elif isinstance(metadata, str):
+            risk = metadata.strip().lower()
+        if risk not in VALID_TOOL_RISKS:
+            risk = "unknown"
+        if not description:
+            description = "external tool policy from config"
+        policies[tool_name] = (risk, description)
+    return policies
+
+
 def _utc_now() -> str:
     return _dt.datetime.now(_dt.UTC).isoformat(timespec="milliseconds")
 
@@ -206,6 +251,10 @@ class HarnessSettings:
     tool_approval_mode: str = DEFAULT_TOOL_APPROVAL_MODE
     tool_approval_timeout_seconds: int = DEFAULT_TOOL_APPROVAL_TIMEOUT_SECONDS
     network_read_approval_required: bool = False
+    skills_enabled: bool = True
+    skill_dirs: list[str] = field(default_factory=lambda: list(DEFAULT_SKILL_DIRS))
+    skill_metadata_max_bytes: int = DEFAULT_SKILL_METADATA_MAX_BYTES
+    external_tool_policies: dict[str, tuple[str, str]] = field(default_factory=dict)
 
     @classmethod
     def from_config(cls, config: dict) -> "HarnessSettings":
@@ -245,6 +294,17 @@ class HarnessSettings:
                 "network_read_approval_required",
                 False,
             ),
+            skills_enabled=_config_bool(config, "skills_enabled", True),
+            skill_dirs=[
+                os.path.expanduser(path)
+                for path in _config_list(config, "skill_dirs", DEFAULT_SKILL_DIRS)
+            ],
+            skill_metadata_max_bytes=_config_int(
+                config,
+                "skill_metadata_max_bytes",
+                DEFAULT_SKILL_METADATA_MAX_BYTES,
+            ),
+            external_tool_policies=_config_tool_policies(config),
         )
 
 
@@ -262,6 +322,13 @@ class ToolPolicyDecision:
             "requires_approval": self.requires_approval,
             "reason": self.reason,
         }
+
+
+@dataclass
+class SkillMetadata:
+    name: str
+    description: str
+    path: str
 
 
 class RunTracer:
@@ -367,6 +434,81 @@ def _read_project_docs(cwd: str, settings: HarnessSettings) -> list[tuple[str, s
     return docs
 
 
+def _parse_skill_frontmatter(text: str) -> tuple[dict[str, str], str]:
+    if not text.startswith("---\n"):
+        return {}, text
+    end = text.find("\n---", 4)
+    if end == -1:
+        return {}, text
+
+    raw_meta = text[4:end].strip()
+    body = text[text.find("\n", end + 1) + 1 :]
+    metadata: dict[str, str] = {}
+    current_key = ""
+    for raw_line in raw_meta.splitlines():
+        if not raw_line.strip():
+            continue
+        if raw_line.startswith((" ", "\t")) and current_key:
+            metadata[current_key] += " " + raw_line.strip().strip("\"'")
+            continue
+        if ":" not in raw_line:
+            continue
+        key, value = raw_line.split(":", 1)
+        current_key = key.strip()
+        metadata[current_key] = value.strip().strip("\"'")
+    return metadata, body
+
+
+def discover_skills(settings: HarnessSettings) -> list[SkillMetadata]:
+    if not settings.skills_enabled:
+        return []
+
+    skills: list[SkillMetadata] = []
+    seen_paths: set[str] = set()
+    for raw_dir in settings.skill_dirs:
+        root = Path(os.path.expanduser(raw_dir))
+        if not root.is_dir():
+            continue
+        for skill_file in sorted(root.glob("*/SKILL.md")):
+            path = str(skill_file.resolve())
+            if path in seen_paths:
+                continue
+            seen_paths.add(path)
+            try:
+                text = skill_file.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            metadata, _ = _parse_skill_frontmatter(text)
+            name = metadata.get("name", skill_file.parent.name).strip()
+            description = metadata.get("description", "").strip()
+            if not name or not description:
+                continue
+            skills.append(SkillMetadata(name=name, description=description, path=path))
+    return skills
+
+
+def _skill_summary(settings: HarnessSettings) -> str:
+    skills = discover_skills(settings)
+    if not skills:
+        return ""
+
+    header = [
+        "Available local skills:",
+        "Only metadata is loaded here. If a skill matches the user's task, read its SKILL.md path with read_file before following it. Do not read every skill.",
+    ]
+    lines = []
+    used = 0
+    for skill in skills:
+        line = f"- {skill.name}: {skill.description} (path: {skill.path})"
+        encoded_len = len(line.encode("utf-8"))
+        if used + encoded_len > settings.skill_metadata_max_bytes:
+            lines.append("- [skill list truncated by skill_metadata_max_bytes]")
+            break
+        lines.append(line)
+        used += encoded_len
+    return "\n".join(header + lines)
+
+
 def _workspace_summary(cwd: str) -> str:
     root = _git_root(cwd)
     lines = [f"cwd: {cwd}"]
@@ -384,10 +526,20 @@ def _workspace_summary(cwd: str) -> str:
     return "\n".join(lines)
 
 
-def _tool_policy_summary() -> str:
+def get_tool_policy(settings: HarnessSettings) -> dict[str, tuple[str, str]]:
+    policy = dict(TOOL_POLICY)
+    policy.update(settings.external_tool_policies)
+    return policy
+
+
+def _tool_policy_summary(settings: HarnessSettings) -> str:
     lines = ["Local tool policy hints:"]
-    for name, (risk, description) in TOOL_POLICY.items():
+    for name, (risk, description) in get_tool_policy(settings).items():
         lines.append(f"- {name}: {risk}; {description}.")
+    if settings.external_tool_policies:
+        lines.append(
+            "External tool policies came from config. Treat unavailable external tools as unavailable until they are bound by the runtime."
+        )
     return "\n".join(lines)
 
 
@@ -468,7 +620,10 @@ def _url_needs_approval(url: str) -> tuple[bool, str]:
 
 
 def evaluate_tool_call(tool_name: str, tool_args: Any, settings: HarnessSettings) -> ToolPolicyDecision:
-    risk, description = TOOL_POLICY.get(tool_name, ("unknown", "tool is not registered in the local policy"))
+    risk, description = get_tool_policy(settings).get(
+        tool_name,
+        ("unknown", "tool is not registered in the local policy"),
+    )
     args = tool_args if isinstance(tool_args, dict) else {}
 
     if tool_name == "run_command":
@@ -579,7 +734,11 @@ def build_harness_context(settings: HarnessSettings, cwd: str | None = None) -> 
     if settings.workspace_summary_enabled:
         sections.append("\nCurrent workspace summary:\n" + _workspace_summary(cwd))
 
-    sections.append("\n" + _tool_policy_summary())
+    sections.append("\n" + _tool_policy_summary(settings))
+
+    skill_summary = _skill_summary(settings)
+    if skill_summary:
+        sections.append("\n" + skill_summary)
 
     docs = _read_project_docs(cwd, settings)
     if docs:

@@ -4,6 +4,8 @@ import base64
 import requests
 import re
 from langchain_core.tools import tool
+from context_state import add_working_note as add_note, clear_working_notes as clear_notes, format_working_notes
+from memory import add_memory, forget_memory as delete_memory, format_memory_list, list_memories as recent_memories
 
 @tool
 def run_command(command: str) -> str:
@@ -123,6 +125,72 @@ def notify(message: str) -> str:
         return "Notification sent."
     except Exception as e:
         return f"Error sending notification: {e}"
+
+@tool
+def list_memories(limit: int = 10) -> str:
+    """List recent long-term memories stored by Roamer."""
+    try:
+        safe_limit = max(1, min(int(limit), 50))
+        return format_memory_list(recent_memories(limit=safe_limit))
+    except Exception as e:
+        return f"Error listing memories: {e}"
+
+@tool
+def forget_memory(memory_id: int) -> str:
+    """Forget a long-term memory by numeric memory id."""
+    try:
+        deleted = delete_memory(int(memory_id))
+        if deleted:
+            return f"Forgot memory {memory_id}."
+        return f"No active memory found with id {memory_id}."
+    except Exception as e:
+        return f"Error forgetting memory: {e}"
+
+@tool
+def remember_note(note: str, client_ref=None) -> str:
+    """Store a user-approved note as a long-term memory."""
+    if client_ref is None:
+        return "Error: no memory client is configured."
+    text = str(note).strip()
+    if not text:
+        return "Error: cannot store an empty memory."
+    try:
+        memory_id = add_memory(
+            client_ref,
+            text,
+            {"type": "semantic", "source": "user_note"},
+        )
+        return f"Stored memory {memory_id}."
+    except Exception as e:
+        return f"Error storing memory: {e}"
+
+@tool
+def list_working_notes() -> str:
+    """List short-term working notes for the current Roamer work context."""
+    try:
+        return format_working_notes()
+    except Exception as e:
+        return f"Error listing working notes: {e}"
+
+@tool
+def add_working_note(note: str) -> str:
+    """Add a short-term working note for the current task or session."""
+    try:
+        note_id = add_note(note, source="tool")
+        if note_id is None:
+            return "Error: cannot add an empty working note."
+        return f"Added working note {note_id}."
+    except Exception as e:
+        return f"Error adding working note: {e}"
+
+@tool
+def clear_working_notes() -> str:
+    """Clear all short-term working notes for the current Roamer work context."""
+    try:
+        count = clear_notes()
+        return f"Cleared {count} working note(s)."
+    except Exception as e:
+        return f"Error clearing working notes: {e}"
 
 def encode_image(image_path):
     with open(image_path, "rb") as image_file:
@@ -271,6 +339,12 @@ ALL_TOOLS = [
     get_clipboard,
     set_clipboard,
     notify,
+    list_memories,
+    forget_memory,
+    remember_note,
+    list_working_notes,
+    add_working_note,
+    clear_working_notes,
     capture_and_analyze_screen,
     get_system_info,
     web_search,

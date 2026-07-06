@@ -27,8 +27,23 @@ from harness import (
     request_tool_approval,
     truncate_tool_result,
 )
+from context_state import (
+    append_history_summary,
+    clear_working_notes,
+    format_context_state_for_prompt,
+    format_working_notes,
+)
+from trace_eval import evaluate_trace_events, format_trace_report, load_trace
 from tools import ALL_TOOLS, capture_and_analyze_screen
-from memory import init_db, add_memory, query_memory
+from memory import (
+    init_db,
+    add_memory,
+    forget_memory,
+    format_memory_list,
+    list_memories,
+    query_memory,
+    should_store_memory,
+)
 import socket
 
 # Send state signals to C roamer Unix socket
@@ -55,7 +70,7 @@ def send_roamer_text_and_state(text: str, state: str):
 
 HISTORY_PATH = os.path.expanduser("~/.roamer/history.json")
 
-def load_history() -> list:
+def load_history(max_messages: int = 16) -> list:
     if os.path.exists(HISTORY_PATH):
         try:
             with open(HISTORY_PATH, "r") as f:
@@ -72,12 +87,12 @@ def load_history() -> list:
                         text = content_to_text(content).strip()
                         if text and not msg.get("tool_calls"):
                             messages.append(AIMessage(content=text))
-                return messages[-16:]
+                return messages[-max_messages:]
         except Exception:
             pass
     return []
 
-def save_history(messages: list):
+def save_history(messages: list, max_messages: int = 16, summary_max_entries: int = 12):
     # Persist only user/assistant text. Tool-call protocol messages are valid
     # only inside one model turn and become invalid if replayed after truncation.
     data = []
@@ -90,8 +105,11 @@ def save_history(messages: list):
             text = content_to_text(msg.content).strip()
             if text and not getattr(msg, "tool_calls", None):
                 data.append({"role": "ai", "content": text})
-    data = data[-16:]
+    if len(data) > max_messages:
+        append_history_summary(data[:-max_messages], max_entries=summary_max_entries)
+        data = data[-max_messages:]
     try:
+        os.makedirs(os.path.dirname(HISTORY_PATH), exist_ok=True)
         with open(HISTORY_PATH, "w") as f:
             json.dump(data, f, indent=2)
     except Exception:
@@ -300,7 +318,10 @@ def run_agent(query: str):
     graph_recursion_limit = config_int(config, "graph_recursion_limit", 8)
     max_tool_rounds = config_int(config, "max_tool_rounds", 3)
     max_tool_calls_per_round = config_int(config, "max_tool_calls_per_round", 4)
+    history_max_messages = config_int(config, "history_max_messages", 16)
+    history_summary_max_entries = config_int(config, "history_summary_max_entries", 12)
     stream_bubble_updates = config_bool(config, "stream_bubble_updates", False)
+    memory_store_policy = str(config.get("memory_store_policy", "salient"))
     
     if not api_key:
         print("Error: OpenAI API key not found. Please set OPENAI_API_KEY environment variable or save it in ~/.roamer/config.json")
@@ -342,8 +363,15 @@ def run_agent(query: str):
     memory_context = ""
     if memories:
         memory_context = "\n\nRelevant past memories:\n" + "\n".join(
-            f"- [{m['timestamp']}] {m['content']}" for m in memories
+            f"- [{m['timestamp']}] ({m.get('memory_type', 'memory')}) {m['content']}" for m in memories
         )
+
+    working_context = format_context_state_for_prompt()
+    tracer.emit(
+        "working_context_collected",
+        enabled=bool(working_context),
+        chars=len(working_context),
+    )
         
     # 2. Setup system prompt
     harness_context = build_harness_context(harness_settings)
@@ -352,7 +380,7 @@ def run_agent(query: str):
         enabled=bool(harness_context),
         chars=len(harness_context),
     )
-    prompt_parts = [config["system_prompt"], harness_context, memory_context]
+    prompt_parts = [config["system_prompt"], harness_context, working_context, memory_context]
     system_prompt = "\n\n".join(part.strip() for part in prompt_parts if part and part.strip())
     
     # 3. Define LangGraph nodes
@@ -465,6 +493,9 @@ def run_agent(query: str):
             # Inject OpenAI client for screenshot analysis if requested
             if tool_name == "capture_and_analyze_screen":
                 tool_args = {"client_ref": client}
+            elif tool_name == "remember_note":
+                tool_args = dict(tool_args)
+                tool_args["client_ref"] = client
                 
             print(f"🐾 Tool Call: {tool_name}({tool_args})")
             policy_decision = evaluate_tool_call(tool_name, tool_call["args"], harness_settings)
@@ -555,7 +586,7 @@ def run_agent(query: str):
     app = workflow.compile()
     
     # 5. Load history & Execute agent
-    history = load_history()
+    history = load_history(max_messages=history_max_messages)
     history.append(HumanMessage(content=query))
     
     print(f"🐾 Querying agent: '{query}'")
@@ -583,7 +614,11 @@ def run_agent(query: str):
     
     # Save history
     if final_state is not initial_state:
-        save_history(final_state["messages"])
+        save_history(
+            final_state["messages"],
+            max_messages=history_max_messages,
+            summary_max_entries=history_summary_max_entries,
+        )
 
     print(f"\n🐾 Response:\n{final_response}")
     display_response = markdown_to_display_text(final_response)
@@ -591,11 +626,31 @@ def run_agent(query: str):
     
     # 6. Store interaction in sqlite-vec memory for long-term recall
     if config.get("memory_enabled", True):
+        should_store, memory_reason = should_store_memory(
+            query,
+            final_response,
+            memory_store_policy,
+        )
+        tracer.emit(
+            "memory_write_decision",
+            should_store=should_store,
+            reason=memory_reason,
+            policy=memory_store_policy,
+        )
         try:
-            tracer.emit("memory_write_start")
-            memory_text = f"User asked: {query}. Assistant responded: {final_response}"
-            add_memory(client, memory_text, {"type": "conversation_turn"})
-            tracer.emit("memory_write_end")
+            if should_store:
+                tracer.emit("memory_write_start")
+                memory_text = f"User asked: {query}. Assistant responded: {final_response}"
+                add_memory(
+                    client,
+                    memory_text,
+                    {
+                        "type": "episodic",
+                        "source": "auto_turn",
+                        "reason": memory_reason,
+                    },
+                )
+                tracer.emit("memory_write_end")
         except Exception as e:
             print(f"🐾 Memory write skipped: {e}")
             tracer.emit("memory_write_error", error=str(e))
@@ -611,6 +666,8 @@ def run_agent(query: str):
         status=status,
         response_chars=len(final_response),
         display_chars=len(display_response),
+        response_preview=preview_text(final_response, harness_settings.trace_preview_chars),
+        display_preview=preview_text(display_response, harness_settings.trace_preview_chars),
         trace_path=tracer.path,
     )
         
@@ -618,6 +675,35 @@ def run_agent(query: str):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Roamer AI Agent Brain")
-    parser.add_argument("--query", type=str, required=True, help="Input prompt or question for the agent")
+    parser.add_argument("--query", type=str, help="Input prompt or question for the agent")
+    parser.add_argument("--list-memories", action="store_true", help="List recent long-term memories and exit")
+    parser.add_argument("--forget-memory", type=int, help="Forget a long-term memory by numeric id and exit")
+    parser.add_argument("--memory-limit", type=int, default=20, help="Maximum memories to list with --list-memories")
+    parser.add_argument("--list-working-notes", action="store_true", help="List short-term working notes and exit")
+    parser.add_argument("--clear-working-notes", action="store_true", help="Clear short-term working notes and exit")
+    parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
     args = parser.parse_args()
-    run_agent(args.query)
+    if args.list_memories:
+        init_db()
+        print(format_memory_list(list_memories(limit=args.memory_limit)))
+    elif args.forget_memory is not None:
+        init_db()
+        if forget_memory(args.forget_memory):
+            print(f"Forgot memory {args.forget_memory}.")
+        else:
+            print(f"No active memory found with id {args.forget_memory}.")
+    elif args.list_working_notes:
+        print(format_working_notes())
+    elif args.clear_working_notes:
+        count = clear_working_notes()
+        print(f"Cleared {count} working note(s).")
+    elif args.trace_report:
+        events = load_trace(args.trace_report)
+        issues = evaluate_trace_events(events)
+        print(format_trace_report(args.trace_report, events, issues))
+        if any(issue.severity == "error" for issue in issues):
+            sys.exit(1)
+    elif args.query:
+        run_agent(args.query)
+    else:
+        parser.error("--query is required unless a memory or working-note command is used")

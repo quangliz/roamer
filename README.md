@@ -26,6 +26,8 @@ UTF-8 speech text layout.
   tools, web lookup helpers, clipboard helpers, screenshots, and notifications.
 - Harness-oriented agent runtime context: per-run traces, project guidance
   loading, workspace summaries, and tool-output truncation for long runs.
+- Local skill metadata discovery for reusable work-assistant workflows without
+  loading every workflow into every prompt.
 
 ## Project Layout
 
@@ -51,6 +53,7 @@ UTF-8 speech text layout.
     |-- config.py         # Config paths and defaults
     |-- gui_input.py      # PyQt query dialog
     |-- memory.py         # sqlite-vec long-term memory
+    |-- skills/           # Built-in lightweight workflow skills
     |-- tools.py          # Agent tool implementations
     `-- requirements.txt
 ```
@@ -127,6 +130,7 @@ Runtime files are stored under `~/.roamer/`:
 - `roamer.sock`
 - `config.json`
 - `history.json`
+- `working_notes.json`
 - `roamer_memory.db`
 
 ## Install
@@ -169,11 +173,17 @@ or store it in `~/.roamer/config.json`:
   "max_tool_rounds": 3,
   "max_tool_calls_per_round": 4,
   "max_tool_result_chars": 8000,
+  "history_max_messages": 16,
+  "history_summary_max_entries": 12,
   "trace_enabled": true,
   "harness_context_enabled": true,
   "tool_approval_mode": "on_request",
   "tool_approval_timeout_seconds": 120,
   "network_read_approval_required": false,
+  "external_tool_policies": {},
+  "skills_enabled": true,
+  "skill_metadata_max_bytes": 8000,
+  "memory_store_policy": "salient",
   "stream_bubble_updates": false
 }
 ```
@@ -196,6 +206,9 @@ Harness settings add observability and context control:
 - `project_doc_max_bytes` caps how much project guidance is loaded.
 - `max_tool_result_chars` truncates very large tool results before they are
   returned to the model.
+- `history_max_messages` keeps recent conversation turns in `history.json`.
+- `history_summary_max_entries` controls how many older compacted turn snippets
+  are retained in `working_notes.json`.
 - `tool_approval_mode` controls approval-required tools:
   - `on_request`: ask through `zenity` when available, otherwise terminal input,
     and reject if no interactive approval path exists.
@@ -205,9 +218,41 @@ Harness settings add observability and context control:
 - `network_read_approval_required` makes web search/page-read tools require
   approval too. By default, ordinary network reads are allowed, while local or
   internal URLs still require approval.
+- `external_tool_policies` lets future MCP or connector tools declare harness
+  risk metadata without editing `agent/harness.py`. Example:
+  `{"mcp.docs.search": {"risk": "network_read", "description": "searches docs"}}`.
+  Valid risks are `read`, `side_effect`, `network_read`, `sensitive_read`,
+  `variable`, and `unknown`. Invalid or missing risks fail closed as `unknown`.
+- `skills_enabled` lists reusable workflow skills in the harness context.
+  Roamer loads only each skill's name, description, and `SKILL.md` path. When a
+  skill matches the task, the agent can read that specific file with
+  `read_file`.
+- `skill_dirs` defaults to built-in skills under `agent/skills/` plus user
+  skills under `~/.roamer/skills/`.
+- `memory_store_policy` controls automatic durable memory writes:
+  - `salient`: store only turns that look preference- or future-facing.
+  - `all`: store every completed turn.
+  - `manual_only`: store only explicit notes through the `remember_note` tool.
+  - `off`: do not store durable memories.
 
 Traces may include prompts, tool names/arguments, and short result previews, so
 treat `~/.roamer/traces/` as local diagnostic data.
+
+Built-in skills currently cover research with citations, workspace briefs,
+debugging notes, and screen help. To add a user skill, create a directory like
+`~/.roamer/skills/my-workflow/SKILL.md`:
+
+```md
+---
+name: my-workflow
+description: Use when the user asks for this repeatable workflow.
+---
+
+# My Workflow
+
+1. Follow the repeatable steps.
+2. State how to verify the result.
+```
 
 To ask the agent directly:
 
@@ -229,6 +274,32 @@ To bypass the query UI:
 ```bash
 python3 agent/agent.py --query "What is my disk usage?"
 ```
+
+Memory inspection and forgetting do not require an OpenAI API call:
+
+```bash
+python3 agent/agent.py --list-memories
+python3 agent/agent.py --forget-memory 12
+python3 agent/agent.py --list-working-notes
+python3 agent/agent.py --clear-working-notes
+python3 agent/agent.py --trace-report ~/.roamer/traces/20260706-120000-1234.jsonl
+```
+
+The agent also has memory tools for user-approved memory actions:
+`list_memories`, `remember_note`, and `forget_memory`. Reading memory is treated
+as sensitive, and writing/deleting memory is treated as a side effect by the
+harness policy.
+
+Working notes are short-term context for the current work stream, not durable
+personal memory. The agent can use `list_working_notes`, `add_working_note`, and
+`clear_working_notes` to keep lightweight task state across turns. Older chat
+turns are compacted into `working_notes.json` before they are trimmed from
+`history.json`.
+
+Trace reports are offline harness evals. They inspect a JSONL trace for loop
+budget exhaustion, missing final responses, unsafe tool-policy decisions,
+rejected tools that still executed, and raw Markdown table separators that would
+look wrong in the speech bubble.
 
 When installed, `roamer-ask` uses `~/.roamer/venv/bin/python` if present.
 
@@ -293,8 +364,25 @@ harness lives in `docs/harness-roadmap.md`.
   execution. Side-effecting tools, sensitive reads, risky shell commands,
   sensitive file reads, local/internal page reads, and unknown tools require
   approval or fail closed depending on `tool_approval_mode`.
+- External/MCP-style tool metadata can be registered with
+  `external_tool_policies`, so future connector tools can share the same policy
+  summary, approval behavior, and trace events as local tools.
+- Local skills follow progressive disclosure: metadata is visible up front,
+  full `SKILL.md` instructions are read only when a matching workflow is useful.
+- Durable memory is separate from short-term chat history. `history.json` keeps
+  recent conversation turns, while sqlite-vec stores typed long-term memories
+  with soft deletion and user inspection/forget controls.
+- Working notes and compacted history live in `working_notes.json`, giving the
+  loop a small short-term scratchpad that survives prompt trimming without
+  becoming long-term memory.
 - `scripts/check_harness_policy.py` exercises the policy layer as part of
   `make test`.
+- `scripts/check_context_state.py` exercises working notes and history
+  compaction.
+- `scripts/check_memory_lifecycle.py` exercises memory add/list/query/forget
+  behavior when sqlite-vec is available.
+- `scripts/check_trace_eval.py` exercises offline trace evaluation for common
+  harness failure modes.
 
 If `DISPLAY` is not set, the live X11 smoke test is skipped instead of failing.
 That keeps non-graphical validation useful while still exercising the real event

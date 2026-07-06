@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass
+class TraceIssue:
+    severity: str
+    code: str
+    message: str
+    event_index: int | None = None
+
+
+def load_trace(path: str) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    with open(os.path.expanduser(path), "r", encoding="utf-8") as f:
+        for line_number, raw_line in enumerate(f, start=1):
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError as e:
+                events.append(
+                    {
+                        "event": "trace_parse_error",
+                        "line_number": line_number,
+                        "error": str(e),
+                    }
+                )
+                continue
+            if isinstance(event, dict):
+                events.append(event)
+    return events
+
+
+def _is_raw_markdown_table_separator(text: str) -> bool:
+    return any(
+        re.match(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$", line.strip())
+        for line in text.splitlines()
+    )
+
+
+def evaluate_trace_events(events: list[dict[str, Any]]) -> list[TraceIssue]:
+    issues: list[TraceIssue] = []
+    if not events:
+        return [TraceIssue("error", "empty_trace", "Trace has no events.")]
+
+    run_start_seen = False
+    run_end_seen = False
+    denied_tools: set[str] = set()
+
+    for index, event in enumerate(events):
+        name = event.get("event")
+
+        if name == "trace_parse_error":
+            issues.append(
+                TraceIssue(
+                    "error",
+                    "malformed_trace_json",
+                    f"Trace line {event.get('line_number')} is not valid JSON: {event.get('error')}",
+                    index,
+                )
+            )
+            continue
+
+        if name == "run_start":
+            run_start_seen = True
+
+        if name == "tool_budget_exhausted":
+            issues.append(
+                TraceIssue(
+                    "error",
+                    "tool_budget_exhausted",
+                    "The run exceeded max_tool_rounds before producing a final answer.",
+                    index,
+                )
+            )
+
+        if name == "tool_policy_decision":
+            risk = str(event.get("risk", "unknown"))
+            requires_approval = bool(event.get("requires_approval", False))
+            if risk in {"unknown", "side_effect", "sensitive_read", "variable"} and not requires_approval:
+                issues.append(
+                    TraceIssue(
+                        "error",
+                        "unsafe_tool_without_approval",
+                        f"{event.get('tool_name') or event.get('name') or 'tool'} risk={risk} did not require approval.",
+                        index,
+                    )
+                )
+
+        if name == "tool_approval_result" and not bool(event.get("approved", False)):
+            tool_name = str(event.get("name") or "")
+            if tool_name:
+                denied_tools.add(tool_name)
+
+        if name == "tool_call_start":
+            tool_name = str(event.get("name") or "")
+            if tool_name in denied_tools:
+                issues.append(
+                    TraceIssue(
+                        "error",
+                        "rejected_tool_executed",
+                        f"{tool_name} started after a rejected approval result.",
+                        index,
+                    )
+                )
+
+        if name == "run_end":
+            run_end_seen = True
+            status = str(event.get("status", "unknown"))
+            response_chars = int(event.get("response_chars") or 0)
+            if status != "ok":
+                issues.append(
+                    TraceIssue(
+                        "warning",
+                        "run_finished_non_ok",
+                        f"Run ended with status={status}.",
+                        index,
+                    )
+                )
+            if response_chars <= 0:
+                issues.append(
+                    TraceIssue(
+                        "error",
+                        "missing_final_response",
+                        "Run ended without a non-empty final response.",
+                        index,
+                    )
+                )
+            display_preview = str(event.get("display_preview") or "")
+            if display_preview and _is_raw_markdown_table_separator(display_preview):
+                issues.append(
+                    TraceIssue(
+                        "warning",
+                        "raw_markdown_table_in_bubble",
+                        "Display preview still contains a Markdown table separator.",
+                        index,
+                    )
+                )
+
+    if not run_start_seen:
+        issues.append(TraceIssue("warning", "missing_run_start", "Trace has no run_start event."))
+    if not run_end_seen:
+        issues.append(TraceIssue("error", "missing_run_end", "Trace has no run_end event."))
+
+    return issues
+
+
+def summarize_trace(events: list[dict[str, Any]]) -> dict[str, int]:
+    counts = {
+        "events": len(events),
+        "model_calls": 0,
+        "tool_calls": 0,
+        "tool_rounds": 0,
+        "approvals": 0,
+        "errors": 0,
+    }
+    for event in events:
+        name = event.get("event")
+        if name == "model_call_start":
+            counts["model_calls"] += 1
+        elif name == "tool_call_start":
+            counts["tool_calls"] += 1
+        elif name == "tool_round_start":
+            counts["tool_rounds"] += 1
+        elif name == "tool_approval_result":
+            counts["approvals"] += 1
+        elif name in {"run_error", "tool_call_error", "model_call_error", "trace_parse_error"}:
+            counts["errors"] += 1
+    return counts
+
+
+def format_trace_report(path: str, events: list[dict[str, Any]], issues: list[TraceIssue]) -> str:
+    counts = summarize_trace(events)
+    lines = [
+        f"Trace: {path}",
+        (
+            "Events: {events}, model_calls: {model_calls}, tool_rounds: {tool_rounds}, "
+            "tool_calls: {tool_calls}, approvals: {approvals}, errors: {errors}"
+        ).format(**counts),
+    ]
+    if not issues:
+        lines.append("Result: PASS")
+        return "\n".join(lines)
+
+    lines.append("Result: FAIL")
+    for issue in issues:
+        location = "" if issue.event_index is None else f" @ event {issue.event_index}"
+        lines.append(f"- {issue.severity.upper()} {issue.code}{location}: {issue.message}")
+    return "\n".join(lines)

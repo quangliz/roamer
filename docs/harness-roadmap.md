@@ -31,12 +31,33 @@ describe a similar control plane around the model:
   gathering only the context needed and adding notes or persistence when the
   run gets long.
   https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents
+- OpenAI Agents SDK sessions: session memory maintains conversation history
+  across runs and context-management examples focus on trimming and compression
+  for short-term history.
+  https://openai.github.io/openai-agents-python/sessions/
+- OpenAI cookbook on session memory: covers trimming and compression as
+  context-management techniques for short-term memory.
+  https://developers.openai.com/cookbook/examples/agents_sdk/session_memory
+- LangChain memory concepts: distinguishes short-term conversation state from
+  long-term semantic, episodic, and procedural memory.
+  https://docs.langchain.com/oss/python/concepts/memory
+- LangChain context engineering: frames agent context work as write, select,
+  compress, and isolate.
+  https://www.langchain.com/blog/context-engineering-for-agents
 - LangGraph: a low-level runtime for long-running stateful agents, with durable
   execution, streaming, human-in-the-loop, and memory.
   https://docs.langchain.com/oss/python/langgraph/overview
 - LangChain Deep Agents: describes an agent harness as a loop plus execution
   environment, context management, delegation, and steering.
   https://docs.langchain.com/oss/python/deepagents/overview
+- LangChain skills: skills package reusable instructions, scripts, reference
+  docs, and templates while loading only summaries at startup and details only
+  when relevant.
+  https://docs.langchain.com/oss/python/deepagents/skills
+- Agent Skills specification: standardizes `SKILL.md` folders with frontmatter
+  metadata and progressive disclosure through metadata, instructions, and
+  resources.
+  https://agentskills.io/specification
 - MCP: a standard way for hosts to connect models to resources, prompts, and
   tools, with explicit user consent and control as trust principles.
   https://modelcontextprotocol.io/specification/2025-06-18
@@ -91,36 +112,73 @@ Status: first pass implemented.
 
 ### M2: Skills and Workflows
 
-- Add lightweight local skills for repeatable support tasks such as "summarize
-  current repo", "prepare a debugging note", "research with citations", and
-  "explain active window".
-- Use progressive disclosure: list skill metadata in context, load full skill
-  instructions only when selected.
-- Store user-approved reusable guidance in small files rather than expanding
-  the global system prompt.
+Status: first pass implemented.
+
+- Add lightweight local skills for repeatable support tasks: research with
+  citations, workspace briefs, debugging notes, and screen help.
+- Use progressive disclosure: list only `name`, `description`, and path in
+  context, then read a matching `SKILL.md` only when useful.
+- Support built-in skills under `agent/skills/` and user skills under
+  `~/.roamer/skills/`.
+- Store reusable guidance in small files rather than expanding the global
+  system prompt.
+- Follow-up: add explicit skill activation traces when the model reads a skill
+  file, and add optional skill resources/scripts once there is a repeated need.
 
 ### M3: Better Context and Memory Lifecycle
 
-- Separate conversation history, working notes, and durable memories.
-- Add compaction for long sessions before context rot appears.
-- Log what memory was read and written in traces.
-- Add a user-visible way to inspect or forget memories.
+Status: first pass implemented.
+
+- Keep short-term chat history in `~/.roamer/history.json`.
+- Store durable memories in sqlite-vec with `memory_type`, `source`, and
+  `deleted_at` fields.
+- Default automatic writes to `memory_store_policy=salient` so not every small
+  turn becomes durable memory.
+- Add user-visible memory controls: `--list-memories`, `--forget-memory`, and
+  agent tools `list_memories`, `remember_note`, `forget_memory`.
+- Add short-term working notes in `working_notes.json` plus agent tools
+  `list_working_notes`, `add_working_note`, and `clear_working_notes`.
+- Compact old chat turns into `working_notes.json` before trimming
+  `history.json`.
+- Log memory lookup/write/decision events in traces.
+- Follow-up: replace deterministic snippets with model-assisted summaries once
+  quality can be evaluated, and add explicit skill-activation traces when a
+  skill file is read.
 
 ### M4: Integrations Through MCP
+
+Status: first policy-registry pass implemented.
 
 - Treat MCP as the preferred path for external systems such as docs, issue
   trackers, calendars, and browser automation.
 - Keep local file/shell tools available, but prefer scoped MCP tools when they
   provide clearer schemas and permissions.
 - Store MCP tool policy metadata alongside local tool policy metadata.
+- Add `external_tool_policies` so MCP-style or connector tools can declare
+  `read`, `side_effect`, `network_read`, `sensitive_read`, `variable`, or
+  `unknown` risk classes in config.
+- Invalid external risk classes fail closed as `unknown`, preserving approval
+  behavior before a full MCP client is added.
+- Follow-up: add an actual MCP client/adapter once the target integrations are
+  chosen, and bind discovered tools only after their metadata and consent model
+  are represented in the harness policy.
 
 ### M5: Evaluations and Retrospectives
+
+Status: first trace-eval pass implemented.
 
 - Add replayable trace fixtures for common requests.
 - Build checks for loop budget exhaustion, missing final response, unsafe tool
   requests, and malformed Markdown-to-bubble output.
 - Add a retrospective command that summarizes recurring failure modes and
   proposes small updates to config, skills, or `AGENTS.md`.
+- Add offline trace reports through `agent/trace_eval.py` and
+  `python3 agent/agent.py --trace-report <trace.jsonl>`.
+- Add fixture-style regression checks in `scripts/check_trace_eval.py` for loop
+  exhaustion, missing final response, unsafe policy decisions, rejected tool
+  execution, malformed trace JSON, and raw Markdown table separators.
+- Follow-up: add a retrospective command that aggregates many traces and turns
+  recurring issues into proposed config, skill, or project-guidance changes.
 
 ## Design Principles
 
