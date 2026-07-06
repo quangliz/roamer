@@ -148,12 +148,6 @@ fn update_done(r: &mut Roamer) {
 fn update_hover(r: &mut Roamer) {
     r.state_timer += 1;
     r.walk_cycle += 0.05;
-    if r.state_timer == 20 {
-        // 1 second at 20 fps
-        launch_roamer_ask();
-        r.state = RoamerState::Walking;
-        r.state_timer = 0;
-    }
 }
 
 fn update_speaking(r: &mut Roamer) {
@@ -162,12 +156,22 @@ fn update_speaking(r: &mut Roamer) {
 }
 
 pub fn launch_roamer_ask() {
-    let bin_path = std::env::var_os("HOME")
+    if let Ok(exe_path) = std::env::current_exe()
+        && let Some(exe_dir) = exe_path.parent()
+    {
+        let sibling_path = exe_dir.join("roamer-ask");
+        if sibling_path.is_file() {
+            let _ = Command::new(sibling_path).spawn();
+            return;
+        }
+    }
+
+    let installed_path = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("/usr/local"))
         .join(".roamer")
         .join("bin")
         .join("roamer-ask");
 
-    let _ = Command::new(bin_path).spawn();
+    let _ = Command::new(installed_path).spawn();
 }

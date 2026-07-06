@@ -85,7 +85,7 @@ sudo apt install python3-venv python3-pyqt5 zenity notify-osd xclip
 
 Some tools are optional and have fallbacks:
 
-- `roamer-ask` prefers `zenity`, then the PyQt dialog, then terminal input.
+- `roamer-ask` prefers the custom PyQt dialog, then `zenity`, then terminal input.
 - Clipboard tools use `xclip` or `xsel`.
 - Screenshot analysis tries `gnome-screenshot`, `scrot`, then ImageMagick
   `import`.
@@ -311,8 +311,8 @@ To ask the agent directly:
 ./roamer-ask
 ```
 
-The query prompt uses `auto` backend selection by default: `zenity` if
-available, then PyQt, then terminal input. You can force a backend:
+The query prompt uses `auto` backend selection by default: the custom PyQt
+dialog if available, then `zenity`, then terminal input. You can force a backend:
 
 ```bash
 ROAMER_INPUT_BACKEND=zenity ./roamer-ask

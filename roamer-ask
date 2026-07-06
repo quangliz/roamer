@@ -1,5 +1,5 @@
 #!/bin/bash
-# Collect user query using PyQt, zenity, or CLI.
+# Collect user query using the custom PyQt prompt, zenity, or CLI.
 
 # Get current dir
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
@@ -12,6 +12,26 @@ elif [ -f "$DIR/venv/bin/python" ]; then
 else
     PYTHON="python3"
 fi
+
+python_has_pyqt() {
+    "$1" - <<'PY' >/dev/null 2>&1
+from PyQt5.QtWidgets import QApplication
+PY
+}
+
+select_gui_python() {
+    for candidate in "$PYTHON" "$HOME/.roamer/venv/bin/python" "python3"; do
+        [ -n "$candidate" ] || continue
+        if { [ -x "$candidate" ] || command -v "$candidate" >/dev/null 2>&1; } \
+            && python_has_pyqt "$candidate"; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+GUI_PYTHON="$(select_gui_python || true)"
 
 # Resolve gui_input script path
 if [ -f "$DIR/../agent/gui_input.py" ]; then
@@ -303,24 +323,22 @@ fi
 
 qt_available() {
     [ -f "$GUI_SCRIPT" ] || return 1
-    "$PYTHON" - <<'PY' >/dev/null 2>&1
-from PyQt5.QtWidgets import QApplication
-PY
+    [ -n "$GUI_PYTHON" ] || return 1
 }
 
 ask_qt() {
     qt_available || return 1
     if is_truthy "$CHOOSE_MODE"; then
         if [ -n "$MODE" ]; then
-            RESULT=$("$PYTHON" "$GUI_SCRIPT" --choose-mode --mode "$MODE")
+            RESULT=$("$GUI_PYTHON" "$GUI_SCRIPT" --choose-mode --mode "$MODE")
         else
-            RESULT=$("$PYTHON" "$GUI_SCRIPT" --choose-mode)
+            RESULT=$("$GUI_PYTHON" "$GUI_SCRIPT" --choose-mode)
         fi
         status=$?
         parse_mode_result "$RESULT"
         return "$status"
     fi
-    QUERY=$("$PYTHON" "$GUI_SCRIPT")
+    QUERY=$("$GUI_PYTHON" "$GUI_SCRIPT")
     return $?
 }
 
@@ -378,7 +396,7 @@ case "$BACKEND" in
         ask_cli
         ;;
     auto)
-        ask_zenity || ask_qt || ask_cli
+        ask_qt || ask_zenity || ask_cli
         ;;
     *)
         echo "Unknown input backend: $BACKEND" >&2

@@ -8,6 +8,19 @@ pub fn point_in_rect(x: i32, y: i32, rx: f64, ry: f64, rw: f64, rh: f64) -> bool
     x >= rx as i32 && x <= (rx + rw) as i32 && y >= ry as i32 && y <= (ry + rh) as i32
 }
 
+fn can_open_prompt(state: RoamerState) -> bool {
+    matches!(
+        state,
+        RoamerState::Walking
+            | RoamerState::Idle
+            | RoamerState::Looking
+            | RoamerState::Sleeping
+            | RoamerState::Sitting
+            | RoamerState::Hover
+            | RoamerState::Done
+    )
+}
+
 /// Drains pending X events and mutates roamer interaction state.
 ///
 /// # Safety
@@ -81,6 +94,19 @@ pub unsafe fn drain_x_events(
                 {
                     roamer_clear_speech(r);
                     launch_roamer_ask();
+                } else if btn.button == 1
+                    && can_open_prompt(r.state)
+                    && point_in_rect(
+                        btn.x,
+                        btn.y,
+                        r.x,
+                        r.y + r.jump_y,
+                        CHAR_W as f64,
+                        CHAR_H as f64,
+                    )
+                {
+                    launch_roamer_ask();
+                    roamer_set_agent_state(r, RoamerState::Walking);
                 }
             }
         }

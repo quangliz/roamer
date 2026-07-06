@@ -1,8 +1,22 @@
 import argparse
 import sys
-from PyQt5.QtWidgets import QApplication, QComboBox, QDialog, QWidget, QLineEdit, QVBoxLayout, QLabel, QPushButton, QHBoxLayout
+from PyQt5.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDialog,
+    QWidget,
+    QLineEdit,
+    QVBoxLayout,
+    QLabel,
+    QPushButton,
+    QHBoxLayout,
+)
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont
+
+
+MONO_FONT = "PxPlus IBM VGA8, Terminus, IBM Plex Mono, DejaVu Sans Mono, monospace"
+
 
 class ChatInputDialog(QDialog):
     def __init__(self, choose_mode=False, initial_mode="assist"):
@@ -10,96 +24,135 @@ class ChatInputDialog(QDialog):
         self.submitted_text = ""
         self.selected_mode = initial_mode if initial_mode in {"chat", "assist", "act"} else "assist"
         self.choose_mode = choose_mode
+        self._drag_position = None
         self.init_ui()
         
     def init_ui(self):
-        # Dialog windows receive focus more reliably than frameless tool windows.
-        self.setWindowFlags(Qt.WindowStaysOnTopHint | Qt.Dialog)
+        self.setWindowFlags(Qt.WindowStaysOnTopHint | Qt.Dialog | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setWindowTitle("Ask Clawd")
+        self.setWindowTitle("Roamer TTY")
         
-        # Main layout
         layout = QVBoxLayout()
-        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setContentsMargins(8, 8, 8, 8)
         
-        # Container widget for background styling
         container = QWidget(self)
         container.setObjectName("Container")
         container.setStyleSheet("""
             QWidget#Container {
-                background-color: #1a1a24;
-                border: 2px solid #82fae0;
-                border-radius: 12px;
+                background-color: rgba(4, 7, 7, 242);
+                border: 1px solid #8affba;
+                border-radius: 0px;
             }
-        """)
+            QLabel {
+                color: #d6ffdf;
+                font-family: %s;
+            }
+            QLabel#Prompt {
+                color: #42d1ff;
+                font-size: 14px;
+                font-weight: bold;
+            }
+            QLineEdit {
+                background-color: transparent;
+                border: 0px;
+                border-radius: 0px;
+                color: #d6ffdf;
+                padding: 5px 2px;
+                font-family: %s;
+                font-size: 14px;
+                selection-background-color: #8affba;
+                selection-color: #020504;
+            }
+            QLineEdit:focus {
+                border: 0px;
+                background-color: transparent;
+            }
+            QComboBox {
+                background-color: #09100f;
+                border: 1px solid #0f5c47;
+                border-radius: 0px;
+                color: #d6ffdf;
+                padding: 4px 8px;
+                font-family: %s;
+                font-size: 11px;
+            }
+            QComboBox::drop-down {
+                border-left: 1px solid #0f5c47;
+                width: 18px;
+            }
+            QComboBox QAbstractItemView {
+                background-color: #050807;
+                color: #d6ffdf;
+                border: 1px solid #8affba;
+                selection-background-color: #0f5c47;
+            }
+            QPushButton {
+                background-color: transparent;
+                border: 1px solid #0f5c47;
+                border-radius: 0px;
+                color: #d6ffdf;
+                min-width: 28px;
+                padding: 4px 6px;
+                font-family: %s;
+                font-size: 10px;
+                font-weight: bold;
+            }
+            QPushButton#SendButton {
+                border-color: #ffbd40;
+            }
+            QPushButton#CancelButton {
+                border-color: #ff619d;
+            }
+            QPushButton:hover {
+                background-color: #10251f;
+            }
+            QPushButton:pressed {
+                background-color: #8affba;
+                color: #020504;
+            }
+        """ % (MONO_FONT, MONO_FONT, MONO_FONT, MONO_FONT))
         
         container_layout = QVBoxLayout(container)
-        container_layout.setSpacing(8)
-        
-        # Label
-        self.label = QLabel("🐾 Ask Clawd anything...", container)
-        self.label.setStyleSheet("color: #82fae0; font-weight: bold; font-size: 12px;")
-        font = QFont("Sans-Serif", 10)
-        self.label.setFont(font)
-        container_layout.addWidget(self.label)
+        container_layout.setContentsMargins(10, 8, 10, 8)
+        container_layout.setSpacing(6)
+
+        input_row = QHBoxLayout()
+        input_row.setSpacing(6)
+
+        self.label = QLabel(">", container)
+        self.label.setObjectName("Prompt")
+        self.label.setFont(QFont("DejaVu Sans Mono", 12))
+        input_row.addWidget(self.label)
 
         if self.choose_mode:
             self.mode_combo = QComboBox(container)
             self.mode_combo.addItems(["assist", "chat", "act"])
             self.mode_combo.setCurrentText(self.selected_mode)
-            self.mode_combo.setStyleSheet("""
-                QComboBox {
-                    background-color: #252535;
-                    border: 1px solid #3d3d52;
-                    border-radius: 6px;
-                    color: #ffffff;
-                    padding: 6px;
-                    font-size: 12px;
-                }
-            """)
-            container_layout.addWidget(self.mode_combo)
+            self.mode_combo.setFont(QFont("DejaVu Sans Mono", 9))
+            input_row.addWidget(self.mode_combo)
         else:
             self.mode_combo = None
         
-        # Input Entry
         self.entry = QLineEdit(container)
-        self.entry.setStyleSheet("""
-            QLineEdit {
-                background-color: #252535;
-                border: 1px solid #3d3d52;
-                border-radius: 6px;
-                color: #ffffff;
-                padding: 10px;
-                font-size: 14px;
-            }
-            QLineEdit:focus {
-                border: 1px solid #82fae0;
-            }
-        """)
-        self.entry.setFont(QFont("Sans-Serif", 11))
-        self.entry.setPlaceholderText("Type your message here...")
+        self.entry.setFont(QFont("DejaVu Sans Mono", 11))
+        self.entry.setPlaceholderText("ask roamer")
         self.entry.returnPressed.connect(self.submit)
-        container_layout.addWidget(self.entry)
+        input_row.addWidget(self.entry, 1)
         
-        # Bottom tip
-        button_row = QHBoxLayout()
-        button_row.addStretch(1)
-        self.cancel_button = QPushButton("Cancel", container)
+        self.cancel_button = QPushButton("x", container)
+        self.cancel_button.setObjectName("CancelButton")
         self.cancel_button.clicked.connect(self.reject)
-        self.send_button = QPushButton("Send", container)
+        self.send_button = QPushButton(">", container)
+        self.send_button.setObjectName("SendButton")
         self.send_button.clicked.connect(self.submit)
-        button_row.addWidget(self.cancel_button)
-        button_row.addWidget(self.send_button)
-        container_layout.addLayout(button_row)
-        
-        self.tip = QLabel("Press [Enter] to Send  •  [Esc] to Cancel", container)
-        self.tip.setStyleSheet("color: #6a6a8a; font-size: 10px;")
-        container_layout.addWidget(self.tip)
+        input_row.addWidget(self.cancel_button)
+        input_row.addWidget(self.send_button)
+        container_layout.addLayout(input_row)
         
         layout.addWidget(container)
         self.setLayout(layout)
         
-        self.setFixedSize(450, 180 if self.choose_mode else 140)
+        self.setFixedSize(520, 58)
         self.center_on_screen()
         
     def center_on_screen(self):
@@ -115,6 +168,24 @@ class ChatInputDialog(QDialog):
             self.reject()
         else:
             super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._drag_position = event.globalPos() - self.frameGeometry().topLeft()
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_position is not None and event.buttons() & Qt.LeftButton:
+            self.move(event.globalPos() - self._drag_position)
+            event.accept()
+        else:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._drag_position = None
+        super().mouseReleaseEvent(event)
             
     def submit(self):
         text = self.entry.text().strip()

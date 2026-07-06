@@ -12,14 +12,12 @@ const PX: f64 = SPRITE_SCALE as f64;
 type Color = (f64, f64, f64, f64);
 
 const UI_BG: Color = (0.015, 0.020, 0.025, 0.92);
-const UI_BG_2: Color = (0.035, 0.050, 0.055, 0.96);
 const UI_EDGE: Color = (0.54, 1.00, 0.73, 0.96);
 const UI_EDGE_DIM: Color = (0.04, 0.34, 0.26, 0.94);
 const UI_TEXT: Color = (0.84, 1.00, 0.88, 1.00);
 const UI_AMBER: Color = (1.00, 0.74, 0.25, 0.98);
 const UI_CYAN: Color = (0.26, 0.82, 1.00, 0.95);
 const UI_MAGENTA: Color = (1.00, 0.38, 0.70, 0.92);
-const UI_SHADOW: Color = (0.00, 0.00, 0.00, 0.34);
 
 fn set_color(cr: &cairo::Context, color: Color) {
     cr.set_source_rgba(color.0, color.1, color.2, color.3);
@@ -307,7 +305,14 @@ fn draw_shadow(cr: &cairo::Context, x: f64, y: f64, jump_y: f64) {
     );
 }
 
-fn draw_ascii_button(
+fn draw_terminal_field(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64) {
+    fill_rect(cr, x + 2.0, y + 2.0, w, h, (0.0, 0.0, 0.0, 0.18));
+    fill_rect(cr, x, y, w, h, UI_BG);
+    stroke_rect(cr, x, y, w, h, 1.0, UI_EDGE);
+    fill_rect(cr, x + 1.0, y + h - 2.0, w - 2.0, 1.0, UI_EDGE_DIM);
+}
+
+fn draw_terminal_control(
     cr: &cairo::Context,
     x: f64,
     y: f64,
@@ -316,35 +321,9 @@ fn draw_ascii_button(
     label: &str,
     accent: Color,
 ) {
-    fill_rect(cr, x + 2.0, y + 2.0, w, h, UI_SHADOW);
-    fill_rect(cr, x, y, w, h, UI_BG_2);
-    stroke_rect(cr, x, y, w, h, 2.0, accent);
-    fill_rect(cr, x + 4.0, y + h - 5.0, w - 8.0, 1.0, UI_EDGE_DIM);
-    draw_ascii_label(cr, label, x + 8.0, y + 4.0, w - 12.0, 9, UI_TEXT);
-}
-
-fn draw_ascii_panel(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64) {
-    fill_rect(cr, x + 4.0, y + 4.0, w, h, UI_SHADOW);
     fill_rect(cr, x, y, w, h, UI_BG);
-    fill_rect(cr, x + 3.0, y + 3.0, w - 6.0, 20.0, UI_BG_2);
-    stroke_rect(cr, x, y, w, h, 2.0, UI_EDGE);
-    stroke_rect(cr, x + 4.0, y + 4.0, w - 8.0, h - 8.0, 1.0, UI_EDGE_DIM);
-    fill_rect(cr, x + 2.0, y + 24.0, w - 4.0, 1.0, UI_EDGE_DIM);
-
-    let dash_count = ((w - 66.0) / 7.0).max(4.0) as usize;
-    let rule = "-".repeat(dash_count);
-    draw_ascii_label(cr, "+", x + 4.0, y + 5.0, 12.0, 9, UI_EDGE);
-    draw_ascii_label(cr, &rule, x + 16.0, y + 5.0, w - 70.0, 9, UI_EDGE_DIM);
-    draw_ascii_label(cr, "+", x + w - 36.0, y + 5.0, 12.0, 9, UI_EDGE);
-    draw_ascii_label(cr, "ROAMER.TTY", x + 14.0, y + 7.0, 110.0, 8, UI_AMBER);
-}
-
-fn draw_ascii_tail(cr: &cairo::Context, pet_head_x: f64, bubble_y: f64, bubble_h: f64) {
-    let y = bubble_y + bubble_h;
-    fill_rect(cr, pet_head_x - 5.0, y, 10.0, 4.0, UI_BG);
-    fill_rect(cr, pet_head_x - 3.0, y + 4.0, 6.0, 4.0, UI_BG);
-    fill_rect(cr, pet_head_x - 1.0, y + 8.0, 2.0, 3.0, UI_EDGE);
-    stroke_rect(cr, pet_head_x - 5.0, y, 10.0, 4.0, 1.0, UI_EDGE);
+    stroke_rect(cr, x, y, w, h, 1.0, accent);
+    draw_ascii_label(cr, label, x + 6.0, y + 2.0, w - 8.0, 8, UI_TEXT);
 }
 
 pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
@@ -448,10 +427,9 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
         let by = speech.bubble_y;
         let bubble_w = speech.bubble_w;
         let bubble_h = speech.bubble_h;
-        let pet_head_x = base_x + ((SPR_W as f64) * PX) / 2.0;
 
-        draw_ascii_panel(cr, bx, by, bubble_w, bubble_h);
-        draw_ascii_tail(cr, pet_head_x, by, bubble_h);
+        draw_terminal_field(cr, bx, by, bubble_w, bubble_h);
+        draw_ascii_label(cr, ">", bx + 8.0, speech.text_y, 12.0, 10, UI_CYAN);
 
         draw_wrapped_text(
             cr,
@@ -461,27 +439,17 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
             speech.text_w,
         );
 
-        draw_ascii_label(
-            cr,
-            "READY>",
-            bx + 14.0,
-            speech.continue_y + 5.0,
-            speech.continue_x - bx - 20.0,
-            9,
-            UI_CYAN,
-        );
-
-        draw_ascii_button(
+        draw_terminal_control(
             cr,
             speech.continue_x,
             speech.continue_y,
             speech.continue_w,
             speech.continue_h,
-            "> CONTINUE",
+            ">",
             UI_AMBER,
         );
 
-        draw_ascii_button(
+        draw_terminal_control(
             cr,
             speech.close_x,
             speech.close_y,
