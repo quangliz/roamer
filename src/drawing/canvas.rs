@@ -5,22 +5,141 @@ use crate::mascot::{
     SPR_LOADING3, SPR_MUSIC1, SPR_MUSIC2, SPR_SIT, SPR_SLEEP, SPR_THINKING, SPR_TYPING1,
     SPR_TYPING2, SPR_TYPING3, SPR_TYPING4, SPR_W, SPR_WALK1, SPR_WALK2, SpriteFrame,
 };
-use crate::state::{Roamer, RoamerState};
+use crate::state::{Roamer, RoamerState, SPRITE_SCALE};
 use pangocairo::functions::show_layout;
 
-const PX: f64 = 3.0; // scale size of sprite pixel
+const PX: f64 = SPRITE_SCALE as f64;
+type Color = (f64, f64, f64, f64);
+
+const UI_BG: Color = (0.015, 0.020, 0.025, 0.92);
+const UI_BG_2: Color = (0.035, 0.050, 0.055, 0.96);
+const UI_EDGE: Color = (0.54, 1.00, 0.73, 0.96);
+const UI_EDGE_DIM: Color = (0.04, 0.34, 0.26, 0.94);
+const UI_TEXT: Color = (0.84, 1.00, 0.88, 1.00);
+const UI_AMBER: Color = (1.00, 0.74, 0.25, 0.98);
+const UI_CYAN: Color = (0.26, 0.82, 1.00, 0.95);
+const UI_MAGENTA: Color = (1.00, 0.38, 0.70, 0.92);
+const UI_SHADOW: Color = (0.00, 0.00, 0.00, 0.34);
+
+fn set_color(cr: &cairo::Context, color: Color) {
+    cr.set_source_rgba(color.0, color.1, color.2, color.3);
+}
+
+fn fill_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, color: Color) {
+    set_color(cr, color);
+    cr.rectangle(x.round(), y.round(), w.round(), h.round());
+    let _ = cr.fill();
+}
+
+fn stroke_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, line_w: f64, color: Color) {
+    set_color(cr, color);
+    cr.set_line_width(line_w);
+    let offset = line_w / 2.0;
+    cr.rectangle(
+        x.round() + offset,
+        y.round() + offset,
+        (w - line_w).round(),
+        (h - line_w).round(),
+    );
+    let _ = cr.stroke();
+}
+
+fn draw_ascii_label(
+    cr: &cairo::Context,
+    label: &str,
+    x: f64,
+    y: f64,
+    max_width: f64,
+    font_size: i32,
+    color: Color,
+) {
+    let layout = create_text_layout(cr, label, max_width, font_size);
+    set_color(cr, color);
+    cr.move_to(x.round(), y.round());
+    show_layout(cr, &layout);
+}
+
+fn sprite_color(pixel: u8) -> Color {
+    match pixel {
+        1 => (0.18, 0.92, 0.56, 1.0),
+        2 => (0.00, 0.03, 0.03, 1.0),
+        3 => (0.22, 0.25, 0.27, 1.0),
+        4 => (0.08, 0.11, 0.12, 1.0),
+        5 => (0.01, 0.04, 0.07, 1.0),
+        6 => UI_CYAN,
+        7 => (0.70, 1.00, 0.42, 1.0),
+        8 => UI_AMBER,
+        9 => UI_MAGENTA,
+        10 => UI_TEXT,
+        12 => (0.46, 0.62, 0.80, 0.82),
+        _ => {
+            let color = &PALETTE[pixel as usize];
+            (color.r, color.g, color.b, color.a)
+        }
+    }
+}
+
+fn draw_sprite_cell_mark(cr: &cairo::Context, pixel: u8, row: usize, col: usize, x: f64, y: f64) {
+    match pixel {
+        1 => {
+            if (row + col) % 2 == 0 {
+                fill_rect(cr, x + 1.0, y + 1.0, PX - 2.0, 1.0, (0.84, 1.0, 0.82, 0.28));
+            } else {
+                fill_rect(
+                    cr,
+                    x + PX - 2.0,
+                    y + PX - 2.0,
+                    1.0,
+                    1.0,
+                    (0.0, 0.13, 0.08, 0.32),
+                );
+            }
+        }
+        2 => {
+            fill_rect(
+                cr,
+                x + 1.0,
+                y + 1.0,
+                PX - 2.0,
+                PX - 2.0,
+                (0.0, 0.0, 0.0, 0.72),
+            );
+        }
+        6 => {
+            fill_rect(cr, x + 1.0, y + 1.0, 1.0, PX - 2.0, (0.90, 1.0, 1.0, 0.55));
+            fill_rect(cr, x + 1.0, y + 1.0, PX - 2.0, 1.0, (0.90, 1.0, 1.0, 0.45));
+        }
+        7 | 8 => {
+            fill_rect(
+                cr,
+                x + 1.0,
+                y + (PX / 2.0).floor(),
+                PX - 2.0,
+                1.0,
+                (1.0, 1.0, 1.0, 0.36),
+            );
+            fill_rect(
+                cr,
+                x + (PX / 2.0).floor(),
+                y + 1.0,
+                1.0,
+                PX - 2.0,
+                (1.0, 1.0, 1.0, 0.28),
+            );
+        }
+        _ => {}
+    }
+}
 
 fn draw_sprite(cr: &cairo::Context, sprite: &SpriteFrame, x: f64, y: f64, flip: bool) {
+    let _ = cr.save();
+    cr.set_antialias(cairo::Antialias::None);
+
     for (row, sprite_row) in sprite.iter().enumerate() {
         for (col, &pixel) in sprite_row.iter().enumerate() {
             let ci = pixel as usize;
             if ci == 0 {
                 continue; // transparent
-            }
-
-            if ci < PALETTE.len() {
-                let color = &PALETTE[ci];
-                cr.set_source_rgba(color.r, color.g, color.b, color.a);
             }
 
             let px = if flip {
@@ -29,10 +148,18 @@ fn draw_sprite(cr: &cairo::Context, sprite: &SpriteFrame, x: f64, y: f64, flip: 
                 x + col as f64 * PX
             };
             let py = y + row as f64 * PX;
-            cr.rectangle(px, py, PX, PX);
-            let _ = cr.fill();
+            let color = if ci < PALETTE.len() {
+                sprite_color(pixel)
+            } else {
+                UI_MAGENTA
+            };
+
+            fill_rect(cr, px, py, PX, PX, color);
+            draw_sprite_cell_mark(cr, pixel, row, col, px, py);
         }
     }
+
+    let _ = cr.restore();
 }
 
 const GLYPH_Z: [[u8; 5]; 5] = [
@@ -44,15 +171,20 @@ const GLYPH_Z: [[u8; 5]; 5] = [
 ];
 
 fn draw_z(cr: &cairo::Context, x: f64, y: f64, size: f64) {
-    let color = &PALETTE[12]; // CC color for sleep Zs
-    cr.set_source_rgba(color.r, color.g, color.b, color.a);
+    cr.set_antialias(cairo::Antialias::None);
     for (row, glyph_row) in GLYPH_Z.iter().enumerate() {
         for (col, &pixel) in glyph_row.iter().enumerate() {
             if pixel == 0 {
                 continue;
             }
-            cr.rectangle(x + col as f64 * size, y + row as f64 * size, size, size);
-            let _ = cr.fill();
+            fill_rect(
+                cr,
+                x + col as f64 * size,
+                y + row as f64 * size,
+                size,
+                size,
+                UI_CYAN,
+            );
         }
     }
 }
@@ -79,46 +211,56 @@ fn draw_sleep_zs(cr: &cairo::Context, r: &Roamer, base_x: f64, base_y: f64) {
 
 fn draw_thought_dots(cr: &cairo::Context, r: &Roamer, base_x: f64, base_y: f64) {
     let float_y = (r.tick as f64 * 0.1).sin() * 2.0;
-    let color = &PALETTE[12];
-    cr.set_source_rgba(color.r, color.g, color.b, color.a);
 
-    // Dot 1 (small)
-    cr.rectangle(base_x + 20.0, base_y - 2.0 + float_y * 0.5, 2.0, 2.0);
-    let _ = cr.fill();
-
-    // Dot 2 (medium)
-    cr.rectangle(base_x + 24.0, base_y - 8.0 + float_y, 3.0, 3.0);
-    let _ = cr.fill();
-
-    // Dot 3 (big thought cloud)
-    cr.rectangle(base_x + 30.0, base_y - 16.0 + float_y * 1.5, 5.0, 4.0);
-    let _ = cr.fill();
+    draw_ascii_label(
+        cr,
+        "???",
+        base_x + 9.0 * PX,
+        base_y - 6.0 * PX + float_y,
+        40.0,
+        9,
+        UI_AMBER,
+    );
+    fill_rect(
+        cr,
+        base_x + 6.0 * PX,
+        base_y - PX + float_y * 0.5,
+        PX,
+        PX,
+        UI_CYAN,
+    );
+    fill_rect(
+        cr,
+        base_x + 7.0 * PX,
+        base_y - 3.0 * PX + float_y,
+        PX,
+        PX,
+        UI_EDGE,
+    );
 }
 
 fn draw_sparkles(cr: &cairo::Context, r: &Roamer, base_x: f64, base_y: f64) {
     let t = r.tick;
-    cr.set_source_rgba(1.0, 0.9, 0.5, 0.8);
-
-    // Sparkle 1
     let x1 = base_x + 8.0 + (t as f64 * 0.15).sin() * 3.0;
     let y1 = base_y - 4.0 - (t % 20) as f64 * 0.8;
-    cr.rectangle(x1, y1, 2.0, 2.0);
-    let _ = cr.fill();
-
-    // Sparkle 2
     let x2 = base_x + 36.0 + (t as f64 * 0.1).cos() * 3.0;
     let y2 = base_y - 12.0 - ((t + 10) % 20) as f64 * 0.8;
-    cr.rectangle(x2, y2, 2.0, 2.0);
-    let _ = cr.fill();
+
+    draw_ascii_label(cr, "*", x1, y1, 14.0, 9, UI_AMBER);
+    draw_ascii_label(cr, "+", x2, y2, 14.0, 9, UI_CYAN);
 }
 
 fn draw_data_particles(cr: &cairo::Context, r: &Roamer, base_x: f64, base_y: f64) {
     let t = r.tick;
-    let color = &PALETTE[6]; // C6 blue data color
+    let bits = [
+        (0, -2.0, "1"),
+        (7, 6.0, "0"),
+        (13, 14.0, ">"),
+        (19, 20.0, "1"),
+        (25, 10.0, "_"),
+    ];
 
-    let bits = [(0, -2.0), (7, 6.0), (13, 14.0), (19, 20.0), (25, 10.0)];
-
-    for &(phase, dx) in bits.iter() {
+    for &(phase, dx, glyph) in bits.iter() {
         let age = (t + phase) % 30;
         let frac = age as f64 / 30.0;
         let alpha = if frac < 0.15 { frac / 0.15 } else { 1.0 - frac };
@@ -127,9 +269,7 @@ fn draw_data_particles(cr: &cairo::Context, r: &Roamer, base_x: f64, base_y: f64
         }
         let px = base_x + dx + ((t + phase) as f64 * 0.2).sin() * 3.0;
         let py = base_y - frac * 30.0;
-        cr.set_source_rgba(color.r, color.g, color.b, alpha * 0.85);
-        cr.rectangle(px, py, 2.0, 2.0);
-        let _ = cr.fill();
+        draw_ascii_label(cr, glyph, px, py, 16.0, 8, (0.26, 0.82, 1.00, alpha * 0.85));
     }
 }
 
@@ -138,45 +278,73 @@ fn draw_shadow(cr: &cairo::Context, x: f64, y: f64, jump_y: f64) {
     if alpha < 0.03 {
         alpha = 0.03;
     }
-    cr.set_source_rgba(0.0, 0.0, 0.0, alpha);
-
     let shadow_y = y + (SPR_H as f64) * PX + 1.0;
     let cx = x + ((SPR_W as f64) * PX) / 2.0;
 
-    // 3-row shadow
-    cr.rectangle(cx - 6.0 * PX, shadow_y, 12.0 * PX, PX);
-    let _ = cr.fill();
-    cr.set_source_rgba(0.0, 0.0, 0.0, alpha * 0.5);
-    cr.rectangle(cx - 5.0 * PX, shadow_y + PX, 10.0 * PX, PX);
-    let _ = cr.fill();
+    fill_rect(
+        cr,
+        cx - 7.0 * PX,
+        shadow_y,
+        14.0 * PX,
+        PX,
+        (0.0, 0.0, 0.0, alpha),
+    );
+    fill_rect(
+        cr,
+        cx - 5.0 * PX,
+        shadow_y + PX,
+        10.0 * PX,
+        PX,
+        (0.0, 0.0, 0.0, alpha * 0.5),
+    );
+    fill_rect(
+        cr,
+        cx - 3.0 * PX,
+        shadow_y + PX * 2.0,
+        6.0 * PX,
+        1.0,
+        (0.54, 1.0, 0.73, alpha * 0.35),
+    );
 }
 
-fn rounded_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
-    cr.new_sub_path();
-    cr.arc(x + w - r, y + r, r, -std::f64::consts::FRAC_PI_2, 0.0);
-    cr.arc(x + w - r, y + h - r, r, 0.0, std::f64::consts::FRAC_PI_2);
-    cr.arc(
-        x + r,
-        y + h - r,
-        r,
-        std::f64::consts::FRAC_PI_2,
-        std::f64::consts::PI,
-    );
-    cr.arc(
-        x + r,
-        y + r,
-        r,
-        std::f64::consts::PI,
-        3.0 * std::f64::consts::FRAC_PI_2,
-    );
-    cr.close_path();
+fn draw_ascii_button(
+    cr: &cairo::Context,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    label: &str,
+    accent: Color,
+) {
+    fill_rect(cr, x + 2.0, y + 2.0, w, h, UI_SHADOW);
+    fill_rect(cr, x, y, w, h, UI_BG_2);
+    stroke_rect(cr, x, y, w, h, 2.0, accent);
+    fill_rect(cr, x + 4.0, y + h - 5.0, w - 8.0, 1.0, UI_EDGE_DIM);
+    draw_ascii_label(cr, label, x + 8.0, y + 4.0, w - 12.0, 9, UI_TEXT);
 }
 
-fn draw_button_label(cr: &cairo::Context, label: &str, x: f64, y: f64) {
-    let layout = create_text_layout(cr, label, 90.0, 10);
-    cr.set_source_rgb(0.08, 0.12, 0.20);
-    cr.move_to(x, y);
-    show_layout(cr, &layout);
+fn draw_ascii_panel(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64) {
+    fill_rect(cr, x + 4.0, y + 4.0, w, h, UI_SHADOW);
+    fill_rect(cr, x, y, w, h, UI_BG);
+    fill_rect(cr, x + 3.0, y + 3.0, w - 6.0, 20.0, UI_BG_2);
+    stroke_rect(cr, x, y, w, h, 2.0, UI_EDGE);
+    stroke_rect(cr, x + 4.0, y + 4.0, w - 8.0, h - 8.0, 1.0, UI_EDGE_DIM);
+    fill_rect(cr, x + 2.0, y + 24.0, w - 4.0, 1.0, UI_EDGE_DIM);
+
+    let dash_count = ((w - 66.0) / 7.0).max(4.0) as usize;
+    let rule = "-".repeat(dash_count);
+    draw_ascii_label(cr, "+", x + 4.0, y + 5.0, 12.0, 9, UI_EDGE);
+    draw_ascii_label(cr, &rule, x + 16.0, y + 5.0, w - 70.0, 9, UI_EDGE_DIM);
+    draw_ascii_label(cr, "+", x + w - 36.0, y + 5.0, 12.0, 9, UI_EDGE);
+    draw_ascii_label(cr, "ROAMER.TTY", x + 14.0, y + 7.0, 110.0, 8, UI_AMBER);
+}
+
+fn draw_ascii_tail(cr: &cairo::Context, pet_head_x: f64, bubble_y: f64, bubble_h: f64) {
+    let y = bubble_y + bubble_h;
+    fill_rect(cr, pet_head_x - 5.0, y, 10.0, 4.0, UI_BG);
+    fill_rect(cr, pet_head_x - 3.0, y + 4.0, 6.0, 4.0, UI_BG);
+    fill_rect(cr, pet_head_x - 1.0, y + 8.0, 2.0, 3.0, UI_EDGE);
+    stroke_rect(cr, pet_head_x - 5.0, y, 10.0, 4.0, 1.0, UI_EDGE);
 }
 
 pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
@@ -280,35 +448,11 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
         let by = speech.bubble_y;
         let bubble_w = speech.bubble_w;
         let bubble_h = speech.bubble_h;
-
-        // Background bubble (translucent dark blue/grey)
-        cr.set_source_rgba(0.08, 0.12, 0.20, 0.85);
-        rounded_rect(cr, bx, by, bubble_w, bubble_h, 6.0);
-        let _ = cr.fill();
-
-        // White border
-        cr.set_source_rgba(0.82, 0.94, 0.90, 0.9);
-        cr.set_line_width(1.5);
-        rounded_rect(cr, bx, by, bubble_w, bubble_h, 6.0);
-        let _ = cr.stroke();
-
-        // Triangle tail pointing to pet's head
-        cr.set_source_rgba(0.08, 0.12, 0.20, 0.85);
         let pet_head_x = base_x + ((SPR_W as f64) * PX) / 2.0;
-        cr.move_to(pet_head_x - 4.0, by + bubble_h);
-        cr.line_to(pet_head_x, by + bubble_h + 6.0);
-        cr.line_to(pet_head_x + 4.0, by + bubble_h);
-        cr.close_path();
-        let _ = cr.fill();
 
-        // Draw tail border
-        cr.set_source_rgba(0.82, 0.94, 0.90, 0.9);
-        cr.move_to(pet_head_x - 4.0, by + bubble_h);
-        cr.line_to(pet_head_x, by + bubble_h + 6.0);
-        cr.line_to(pet_head_x + 4.0, by + bubble_h);
-        let _ = cr.stroke();
+        draw_ascii_panel(cr, bx, by, bubble_w, bubble_h);
+        draw_ascii_tail(cr, pet_head_x, by, bubble_h);
 
-        // Draw wrapped speech text
         draw_wrapped_text(
             cr,
             &r.speech_text,
@@ -317,48 +461,34 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
             speech.text_w,
         );
 
-        // Continue button background
-        cr.set_source_rgba(0.82, 0.94, 0.90, 0.95);
-        rounded_rect(
+        draw_ascii_label(
+            cr,
+            "READY>",
+            bx + 14.0,
+            speech.continue_y + 5.0,
+            speech.continue_x - bx - 20.0,
+            9,
+            UI_CYAN,
+        );
+
+        draw_ascii_button(
             cr,
             speech.continue_x,
             speech.continue_y,
             speech.continue_w,
             speech.continue_h,
-            5.0,
-        );
-        let _ = cr.fill();
-
-        // Continue button text
-        draw_button_label(
-            cr,
-            "Continue",
-            speech.continue_x + 11.0,
-            speech.continue_y + 4.0,
+            "> CONTINUE",
+            UI_AMBER,
         );
 
-        // Close button background
-        cr.set_source_rgba(0.08, 0.12, 0.20, 0.95);
-        rounded_rect(
+        draw_ascii_button(
             cr,
             speech.close_x,
             speech.close_y,
             speech.close_w,
             speech.close_h,
-            4.0,
+            "X",
+            UI_MAGENTA,
         );
-        let _ = cr.fill();
-
-        // Close button "X"
-        cr.set_source_rgba(0.82, 0.94, 0.90, 0.95);
-        cr.set_line_width(1.5);
-        cr.move_to(speech.close_x + 4.0, speech.close_y + 4.0);
-        cr.line_to(
-            speech.close_x + speech.close_w - 4.0,
-            speech.close_y + speech.close_h - 4.0,
-        );
-        cr.move_to(speech.close_x + speech.close_w - 4.0, speech.close_y + 4.0);
-        cr.line_to(speech.close_x + 4.0, speech.close_y + speech.close_h - 4.0);
-        let _ = cr.stroke();
     }
 }

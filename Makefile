@@ -13,7 +13,11 @@ all: $(BIN)
 
 $(BIN): Cargo.toml Cargo.lock $(RUST_SRCS)
 	cargo build --release
-	cp target/release/$(BIN) $(BIN)
+	tmp="$(BIN).tmp.$$$$"; \
+	trap 'rm -f "$$tmp"' EXIT INT TERM; \
+	install -m755 target/release/$(BIN) "$$tmp"; \
+	mv -f "$$tmp" $(BIN); \
+	trap - EXIT INT TERM
 
 clean:
 	cargo clean

@@ -4,8 +4,9 @@ pub mod transition;
 pub const TARGET_FPS: u32 = 20;
 pub const FRAME_US: u32 = 1_000_000 / TARGET_FPS;
 pub const WIN_HEIGHT: i32 = 240;
-pub const CHAR_W: i32 = 72; // 24 sprite px * 3 scale
-pub const CHAR_H: i32 = 60; // 20 sprite px * 3 scale
+pub const SPRITE_SCALE: i32 = 3;
+pub const CHAR_W: i32 = 24 * SPRITE_SCALE;
+pub const CHAR_H: i32 = 20 * SPRITE_SCALE;
 pub const SPEECH_SECONDS: i32 = 30;
 pub const SPEECH_TIMER: i32 = (TARGET_FPS as i32) * SPEECH_SECONDS;
 
