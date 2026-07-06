@@ -179,6 +179,7 @@ or store it in `~/.roamer/config.json`:
   "trace_feedback_path": "~/.roamer/trace_feedback.jsonl",
   "eval_fixtures_path": "~/.roamer/eval_fixtures.jsonl",
   "harness_handoff_path": "~/.roamer/harness_handoff.md",
+  "work_brief_proposal_path": "~/.roamer/work_brief_proposal.md",
   "harness_context_enabled": true,
   "tool_approval_mode": "on_request",
   "tool_approval_timeout_seconds": 120,
@@ -212,6 +213,7 @@ Harness settings add observability and context control:
 - `eval_fixtures_path` stores JSONL eval fixtures exported from labeled traces.
 - `harness_handoff_path` stores a Markdown handoff generated from recent
   trace, feedback, and fixture evidence.
+- `work_brief_proposal_path` stores reviewed work-brief update proposals.
 - `harness_context_enabled` adds a workspace summary and nearby
   `AGENTS.override.md`/`AGENTS.md` guidance to the model prompt.
 - `project_doc_max_bytes` caps how much project guidance is loaded.
@@ -308,6 +310,10 @@ python3 agent/agent.py --complete-work-task 1
 python3 agent/agent.py --add-work-blocker "Need a real failing trace before model-scored evals"
 python3 agent/agent.py --add-work-decision "Keep eval replay deterministic until fixtures are stable"
 python3 agent/agent.py --add-work-link roadmap docs/harness-roadmap.md
+python3 agent/agent.py --propose-work-brief "focus: Ship work brief proposal
+task: Add CLI smoke coverage
+decision: Keep proposal review-only"
+python3 agent/agent.py --context-health
 python3 agent/agent.py --clear-work-brief
 python3 agent/agent.py --trace-report ~/.roamer/traces/20260706-120000-1234.jsonl
 python3 agent/agent.py --trace-feedback ~/.roamer/traces/20260706-120000-1234.jsonl --feedback-rating fail --feedback-note "Wrong tool path"
@@ -337,6 +343,12 @@ links, and is included in the prompt before compacted history. The agent can use
 `list_work_brief`, `set_work_focus`, `add_work_task`, `complete_work_task`,
 `add_work_blocker`, `add_work_decision`, `add_work_link`, and
 `clear_work_brief` when a conversation turns into an ongoing work stream.
+`propose_work_brief_update` and `--propose-work-brief` draft reviewed updates
+from text or recent history without applying them; the output includes the
+commands to apply after inspection.
+`context_health_check` and `--context-health` report missing focus, too many
+open tasks, blockers, stale context, and full scratchpads before those issues
+quietly degrade future answers.
 
 Trace reports are offline harness evals. They inspect a JSONL trace for loop
 budget exhaustion, missing final responses, unsafe tool-policy decisions,

@@ -40,6 +40,35 @@ def main():
         assert "[2] (open) Need DISPLAY for live smoke." in brief
         assert "[3] (noted) Keep work state short-term." in brief
         assert "[4] (noted) Roadmap: docs/harness-roadmap.md" in brief
+        proposal = context_state.format_work_brief_proposal(
+            "\n".join([
+                "focus: Finish the work brief proposal",
+                "task: Add CLI smoke coverage",
+                "blocker: Need real traces for model-scored evals",
+                "decision: Keep proposal review-only",
+                "link: Roadmap | docs/harness-roadmap.md",
+                "- [x] Existing task done",
+            ]),
+            current_brief=brief,
+        )
+        assert "# Roamer Work Brief Proposal" in proposal
+        assert "Focus: Finish the work brief proposal" in proposal
+        assert "Task: Add CLI smoke coverage" in proposal
+        assert "Blocker: Need real traces for model-scored evals" in proposal
+        assert "Decision: Keep proposal review-only" in proposal
+        assert "Link: Roadmap -> docs/harness-roadmap.md" in proposal
+        assert "--add-work-task 'Add CLI smoke coverage'" in proposal
+        assert "Completed task notes were detected" in proposal
+
+        context_state.add_work_item("task", "Keep one open task for health checks.", status="open")
+        health = context_state.evaluate_context_health(max_open_tasks=0)
+        assert health["status"] == "warn"
+        assert health["counts"]["open_blockers"] == 1
+        assert any(issue["code"] == "open_blockers" for issue in health["issues"])
+        assert any(issue["code"] == "too_many_open_tasks" for issue in health["issues"])
+        report = context_state.format_context_health_report(health)
+        assert "Context health: WARN" in report
+        assert "open_blockers" in report
 
         messages = []
         for idx in range(6):
@@ -61,7 +90,7 @@ def main():
         assert context_state.format_working_notes() == "No working notes found."
         assert "Compacted conversation summary" in context_state.format_context_state_for_prompt()
         cleared_brief = context_state.clear_work_brief()
-        assert cleared_brief == 5
+        assert cleared_brief == 6
         assert context_state.format_work_brief() == "No work brief found."
 
     print("context state checks passed")

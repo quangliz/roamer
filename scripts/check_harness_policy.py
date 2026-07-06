@@ -64,6 +64,8 @@ def main():
         assert decision("add_work_task", {"task": "Run tests"}, settings).requires_approval
         assert decision("complete_work_task", {"task_id": 1}, settings).requires_approval
         assert decision("clear_work_brief", {}, settings).requires_approval
+        assert not decision("propose_work_brief_update", {"source_text": "task: Run tests"}, settings).requires_approval
+        assert not decision("context_health_check", {}, settings).requires_approval
 
         assert not decision("web_search", {"query": "agent harness"}, settings).requires_approval
         assert not decision("read_web_page", {"url": "https://example.com"}, settings).requires_approval

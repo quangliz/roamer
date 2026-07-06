@@ -234,14 +234,21 @@ Status: first work-brief pass implemented.
 - Expose offline CLI controls:
   `--work-brief`, `--set-work-focus`, `--add-work-task`,
   `--complete-work-task`, `--add-work-blocker`, `--add-work-decision`,
-  `--add-work-link`, and `--clear-work-brief`.
+  `--add-work-link`, `--propose-work-brief`, `--context-health`, and
+  `--clear-work-brief`.
 - Expose matching agent tools: `list_work_brief`, `set_work_focus`,
   `add_work_task`, `complete_work_task`, `add_work_blocker`,
-  `add_work_decision`, `add_work_link`, and `clear_work_brief`.
+  `add_work_decision`, `add_work_link`, `propose_work_brief_update`, and
+  `context_health_check`, and `clear_work_brief`.
 - Keep work-brief mutations policy-gated as side effects while reads remain
   ordinary local reads.
-- Follow-up: add model-assisted brief refresh after turns, once trace fixtures
-  can evaluate whether summaries preserve the user's real intent.
+- Draft reviewed update proposals from text or recent history before applying
+  changes to the work brief.
+- Add deterministic context health checks for missing focus, too many open
+  tasks, open blockers, stale context, and scratchpad/history capacity.
+- Follow-up: add model-assisted brief refresh after turns, using the proposal
+  boundary and trace fixtures to evaluate whether summaries preserve the user's
+  real intent.
 
 ## Design Principles
 

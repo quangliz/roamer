@@ -63,6 +63,8 @@ TOOL_POLICY = {
     "add_work_decision": ("side_effect", "records a decision in the structured Roamer work brief"),
     "add_work_link": ("side_effect", "records a reference in the structured Roamer work brief"),
     "clear_work_brief": ("side_effect", "clears the structured Roamer work brief"),
+    "propose_work_brief_update": ("read", "drafts reviewed work-brief updates without applying them"),
+    "context_health_check": ("read", "checks short-term work context health without changing it"),
     "list_mcp_tools": ("read", "lists tools exposed by configured MCP servers"),
     "call_mcp_tool": ("variable", "invokes a configured MCP tool; approval depends on server and tool policy"),
     "capture_and_analyze_screen": ("sensitive_read", "captures the visible desktop"),

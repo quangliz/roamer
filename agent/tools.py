@@ -12,6 +12,8 @@ from context_state import (
     clear_work_brief as clear_brief,
     clear_working_notes as clear_notes,
     format_work_brief,
+    format_work_brief_proposal,
+    format_context_health_report,
     format_working_notes,
     set_work_focus as save_work_focus,
     update_work_item,
@@ -288,6 +290,22 @@ def clear_work_brief() -> str:
         return f"Error clearing work brief: {e}"
 
 @tool
+def propose_work_brief_update(source_text: str) -> str:
+    """Draft reviewed work-brief updates from text without applying them."""
+    try:
+        return format_work_brief_proposal(source_text, current_brief=format_work_brief())
+    except Exception as e:
+        return f"Error proposing work brief update: {e}"
+
+@tool
+def context_health_check() -> str:
+    """Report health of Roamer's short-term work context without changing it."""
+    try:
+        return format_context_health_report()
+    except Exception as e:
+        return f"Error checking context health: {e}"
+
+@tool
 def list_mcp_tools(server_name: str = "") -> str:
     """List tools exposed by configured MCP stdio servers."""
     try:
@@ -475,6 +493,8 @@ ALL_TOOLS = [
     add_work_decision,
     add_work_link,
     clear_work_brief,
+    propose_work_brief_update,
+    context_health_check,
     list_mcp_tools,
     call_mcp_tool,
     capture_and_analyze_screen,

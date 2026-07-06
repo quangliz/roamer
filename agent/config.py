@@ -26,6 +26,7 @@ DEFAULT_CONFIG = {
     "trace_feedback_path": os.path.join(CONFIG_DIR, "trace_feedback.jsonl"),
     "eval_fixtures_path": os.path.join(CONFIG_DIR, "eval_fixtures.jsonl"),
     "harness_handoff_path": os.path.join(CONFIG_DIR, "harness_handoff.md"),
+    "work_brief_proposal_path": os.path.join(CONFIG_DIR, "work_brief_proposal.md"),
     "trace_preview_chars": 1000,
     "harness_context_enabled": True,
     "workspace_summary_enabled": True,

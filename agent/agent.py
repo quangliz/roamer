@@ -26,8 +26,10 @@ from context_state import (
     append_history_summary,
     clear_work_brief,
     clear_working_notes,
+    format_context_health_report,
     format_context_state_for_prompt,
     format_work_brief,
+    format_work_brief_proposal,
     format_working_notes,
     set_work_focus,
     update_work_item,
@@ -226,6 +228,31 @@ def content_to_text(content) -> str:
                 parts.append(str(item))
         return "".join(parts)
     return "" if content is None else str(content)
+
+
+def load_history_records(max_records: int = 8) -> list[dict]:
+    if not os.path.exists(HISTORY_PATH):
+        return []
+    try:
+        with open(HISTORY_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return []
+    if not isinstance(data, list):
+        return []
+    records = []
+    for item in data[-max(1, int(max_records)) :]:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role", "message"))
+        text = content_to_text(item.get("content", "")).strip()
+        if text:
+            records.append({"role": role, "content": text})
+    return records
+
+
+def format_history_records_for_proposal(records: list[dict]) -> str:
+    return "\n".join(f"{item.get('role', 'message')}: {item.get('content', '')}" for item in records)
 
 def strip_inline_markdown(text: str) -> str:
     text = re.sub(r"`([^`]+)`", r"\1", text)
@@ -824,6 +851,10 @@ if __name__ == "__main__":
     parser.add_argument("--add-work-decision", type=str, help="Record a decision in the structured short-term work brief and exit")
     parser.add_argument("--add-work-link", nargs=2, metavar=("LABEL", "TARGET"), help="Record a useful link, file path, or reference in the work brief")
     parser.add_argument("--clear-work-brief", action="store_true", help="Clear the structured short-term work brief and exit")
+    parser.add_argument("--propose-work-brief", nargs="?", const="", help="Draft reviewed work-brief updates from text, or recent history when omitted")
+    parser.add_argument("--proposal-output", type=str, help="Output Markdown path for --propose-work-brief")
+    parser.add_argument("--proposal-history-limit", type=int, default=8, help="Recent history records to inspect when --propose-work-brief has no text")
+    parser.add_argument("--context-health", action="store_true", help="Report health of short-term work context and compacted history")
     parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
     parser.add_argument("--trace-retrospective", nargs="*", help="Evaluate multiple JSONL traces, or omit paths to use recent traces")
     parser.add_argument("--trace-limit", type=int, default=20, help="Maximum recent traces for --trace-retrospective with no paths")
@@ -886,6 +917,27 @@ if __name__ == "__main__":
     elif args.clear_work_brief:
         count = clear_work_brief()
         print(f"Cleared {count} work brief entr{'y' if count == 1 else 'ies'}.")
+    elif args.propose_work_brief is not None:
+        config = load_config()
+        source_text = args.propose_work_brief
+        if not source_text:
+            source_text = format_history_records_for_proposal(load_history_records(args.proposal_history_limit))
+        proposal = format_work_brief_proposal(source_text, current_brief=format_work_brief())
+        output_path = args.proposal_output
+        if output_path is None:
+            output_path = config.get("work_brief_proposal_path", "")
+        if output_path:
+            expanded_output = os.path.expanduser(output_path)
+            output_dir = os.path.dirname(expanded_output)
+            if output_dir:
+                os.makedirs(output_dir, exist_ok=True)
+            with open(expanded_output, "w", encoding="utf-8") as f:
+                f.write(proposal)
+                f.write("\n")
+            print(f"Wrote work brief proposal to {expanded_output}.")
+        print(proposal)
+    elif args.context_health:
+        print(format_context_health_report())
     elif args.trace_report:
         events = load_trace(args.trace_report)
         issues = evaluate_trace_events(events)

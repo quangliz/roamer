@@ -1,6 +1,7 @@
 import datetime as _dt
 import json
 import os
+import re
 
 try:
     from config import CONFIG_DIR
@@ -12,9 +13,12 @@ WORKING_NOTES_PATH = os.path.join(CONFIG_DIR, "working_notes.json")
 DEFAULT_MAX_WORKING_NOTES = 20
 DEFAULT_MAX_SUMMARY_ENTRIES = 12
 DEFAULT_MAX_WORK_ITEMS = 40
+DEFAULT_MAX_OPEN_TASKS = 7
+DEFAULT_STALE_CONTEXT_DAYS = 14
 MAX_NOTE_CHARS = 1200
 MAX_SUMMARY_SNIPPET_CHARS = 180
 MAX_WORK_ITEM_CHARS = 500
+MAX_PROPOSAL_SOURCE_CHARS = 6000
 
 
 def _now():
@@ -39,6 +43,10 @@ def _trim_text(text, max_chars):
     if len(text) <= max_chars:
         return text
     return text[: max_chars - 3].rstrip() + "..."
+
+
+def _shell_quote(text):
+    return "'" + str(text).replace("'", "'\"'\"'") + "'"
 
 
 def load_context_state():
@@ -189,6 +197,284 @@ def format_work_brief():
             for item in kind_items:
                 status = item.get("status", "open")
                 lines.append(f"- [{item.get('id')}] ({status}) {item.get('text', '')}")
+    return "\n".join(lines)
+
+
+def _parse_link_value(value):
+    if "|" in value:
+        label, target = value.split("|", 1)
+        return label.strip(), target.strip()
+    if ":" in value:
+        label, target = value.split(":", 1)
+        return label.strip(), target.strip()
+    return "reference", value.strip()
+
+
+def propose_work_brief_updates(source_text, current_brief=None):
+    text = _trim_text(source_text, MAX_PROPOSAL_SOURCE_CHARS)
+    proposals = {
+        "focus": "",
+        "tasks": [],
+        "done_tasks": [],
+        "blockers": [],
+        "decisions": [],
+        "links": [],
+    }
+    for raw_line in text.splitlines():
+        line = raw_line.strip().lstrip("-*").strip()
+        if not line:
+            continue
+        lower = line.lower()
+
+        checkbox = re.match(r"^\[(?P<mark>[ xX])\]\s+(?P<text>.+)$", line)
+        if checkbox:
+            item_text = _trim_text(checkbox.group("text"), MAX_WORK_ITEM_CHARS)
+            if checkbox.group("mark").lower() == "x":
+                proposals["done_tasks"].append(item_text)
+            else:
+                proposals["tasks"].append(item_text)
+            continue
+
+        key_match = re.match(
+            r"^(focus|task|todo|next|blocker|blocked|decision|decided|link|ref|reference)\s*:\s*(.+)$",
+            line,
+            flags=re.IGNORECASE,
+        )
+        if not key_match:
+            continue
+        key = key_match.group(1).lower()
+        value = _trim_text(key_match.group(2), MAX_WORK_ITEM_CHARS)
+        if not value:
+            continue
+        if key == "focus":
+            proposals["focus"] = value
+        elif key in {"task", "todo", "next"}:
+            proposals["tasks"].append(value)
+        elif key in {"blocker", "blocked"}:
+            proposals["blockers"].append(value)
+        elif key in {"decision", "decided"}:
+            proposals["decisions"].append(value)
+        elif key in {"link", "ref", "reference"}:
+            label, target = _parse_link_value(value)
+            if target:
+                proposals["links"].append({"label": label or "reference", "target": target})
+
+    if not proposals["focus"]:
+        for raw_line in reversed(text.splitlines()):
+            line = raw_line.strip()
+            if line and len(line) <= MAX_WORK_ITEM_CHARS:
+                proposals["focus"] = line
+                break
+
+    if current_brief:
+        proposals["current_brief"] = current_brief
+    return proposals
+
+
+def format_work_brief_proposal(source_text, current_brief=None):
+    proposal = propose_work_brief_updates(source_text, current_brief=current_brief)
+    lines = [
+        "# Roamer Work Brief Proposal",
+        "",
+        "Review these suggested updates before applying them to the short-term work brief.",
+        "",
+        "## Current Brief",
+        "",
+        current_brief or format_work_brief(),
+        "",
+        "## Suggested Updates",
+        "",
+    ]
+    if proposal.get("focus"):
+        lines.append(f"- Focus: {proposal['focus']}")
+    for label, key in [
+        ("Task", "tasks"),
+        ("Completed task note", "done_tasks"),
+        ("Blocker", "blockers"),
+        ("Decision", "decisions"),
+    ]:
+        for item in proposal.get(key, []):
+            lines.append(f"- {label}: {item}")
+    for item in proposal.get("links", []):
+        lines.append(f"- Link: {item['label']} -> {item['target']}")
+    if len(lines) == 10:
+        lines.append("- No structured markers found. Add lines like `focus:`, `task:`, `blocker:`, `decision:`, or `link:`.")
+
+    lines.extend(["", "## Apply Commands", ""])
+    commands = []
+    if proposal.get("focus"):
+        commands.append(f"python3 agent/agent.py --set-work-focus {_shell_quote(proposal['focus'])}")
+    for item in proposal.get("tasks", []):
+        commands.append(f"python3 agent/agent.py --add-work-task {_shell_quote(item)}")
+    for item in proposal.get("blockers", []):
+        commands.append(f"python3 agent/agent.py --add-work-blocker {_shell_quote(item)}")
+    for item in proposal.get("decisions", []):
+        commands.append(f"python3 agent/agent.py --add-work-decision {_shell_quote(item)}")
+    for item in proposal.get("links", []):
+        commands.append(
+            f"python3 agent/agent.py --add-work-link {_shell_quote(item['label'])} {_shell_quote(item['target'])}"
+        )
+    if commands:
+        lines.extend(f"- `{command}`" for command in commands)
+    else:
+        lines.append("- No apply commands generated.")
+
+    if proposal.get("done_tasks"):
+        lines.extend(
+            [
+                "",
+                "Completed task notes were detected. Match them to existing task IDs before running `--complete-work-task <id>`.",
+            ]
+        )
+    return "\n".join(lines)
+
+
+def _parse_iso_datetime(value):
+    try:
+        text = str(value or "")
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        parsed = _dt.datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=_dt.UTC)
+        return parsed
+    except Exception:
+        return None
+
+
+def _health_issue(severity, code, message, suggestion):
+    return {
+        "severity": severity,
+        "code": code,
+        "message": message,
+        "suggestion": suggestion,
+    }
+
+
+def evaluate_context_health(
+    max_open_tasks=DEFAULT_MAX_OPEN_TASKS,
+    max_notes=DEFAULT_MAX_WORKING_NOTES,
+    max_summary_entries=DEFAULT_MAX_SUMMARY_ENTRIES,
+    stale_days=DEFAULT_STALE_CONTEXT_DAYS,
+):
+    state = load_context_state()
+    work = state.get("work", {})
+    items = work.get("items", [])
+    focus = str(work.get("focus", "") or "").strip()
+    notes = state.get("notes", [])
+    summary = state.get("conversation_summary", [])
+    tasks = [item for item in items if item.get("kind") == "task"]
+    open_tasks = [
+        item for item in tasks
+        if str(item.get("status", "open")).lower() not in {"done", "closed", "complete", "completed"}
+    ]
+    blockers = [
+        item for item in items
+        if item.get("kind") == "blocker"
+        and str(item.get("status", "open")).lower() not in {"done", "closed", "resolved"}
+    ]
+
+    issues = []
+    has_context = bool(focus or items or notes or summary)
+    if has_context and not focus:
+        issues.append(_health_issue(
+            "warning",
+            "missing_work_focus",
+            "Work context exists but no current focus is set.",
+            "Set one with `python3 agent/agent.py --set-work-focus ...`.",
+        ))
+    if len(open_tasks) > max_open_tasks:
+        issues.append(_health_issue(
+            "warning",
+            "too_many_open_tasks",
+            f"{len(open_tasks)} open tasks may distract the agent.",
+            "Complete stale tasks or move low-priority items out of the short-term brief.",
+        ))
+    if blockers:
+        issues.append(_health_issue(
+            "warning",
+            "open_blockers",
+            f"{len(blockers)} blocker(s) are still open.",
+            "Resolve blockers, record a decision, or ask the user for input before continuing.",
+        ))
+    if len(notes) >= max_notes:
+        issues.append(_health_issue(
+            "warning",
+            "working_notes_at_capacity",
+            f"{len(notes)} working notes are stored; older notes may be trimmed soon.",
+            "Promote durable facts to memory or clear notes that no longer matter.",
+        ))
+    if len(summary) >= max_summary_entries:
+        issues.append(_health_issue(
+            "info",
+            "conversation_summary_at_capacity",
+            f"{len(summary)} compacted history snippets are stored.",
+            "Refresh the work brief so important intent is preserved outside older summaries.",
+        ))
+
+    updated_at = _parse_iso_datetime(state.get("updated_at"))
+    if has_context and updated_at is None:
+        issues.append(_health_issue(
+            "warning",
+            "invalid_context_timestamp",
+            "Context state has an invalid updated_at timestamp.",
+            "Touch the work brief or clear/recreate the context state.",
+        ))
+    elif has_context and stale_days > 0:
+        age = _dt.datetime.now(_dt.UTC) - updated_at
+        if age.days >= stale_days:
+            issues.append(_health_issue(
+                "warning",
+                "stale_context_state",
+                f"Context state has not changed for {age.days} day(s).",
+                "Review the brief before relying on it for current work.",
+            ))
+
+    return {
+        "status": "warn" if any(issue["severity"] == "warning" for issue in issues) else "pass",
+        "updated_at": state.get("updated_at", ""),
+        "has_context": has_context,
+        "counts": {
+            "notes": len(notes),
+            "conversation_summary": len(summary),
+            "work_items": len(items),
+            "tasks": len(tasks),
+            "open_tasks": len(open_tasks),
+            "open_blockers": len(blockers),
+        },
+        "focus": focus,
+        "issues": issues,
+    }
+
+
+def format_context_health_report(health=None):
+    health = health or evaluate_context_health()
+    lines = [
+        f"Context health: {str(health.get('status', 'pass')).upper()}",
+        f"Updated: {health.get('updated_at') or 'unknown'}",
+        f"Focus: {health.get('focus') or '(none)'}",
+    ]
+    counts = health.get("counts", {})
+    lines.append(
+        "Counts: "
+        f"notes={counts.get('notes', 0)}, "
+        f"summaries={counts.get('conversation_summary', 0)}, "
+        f"work_items={counts.get('work_items', 0)}, "
+        f"open_tasks={counts.get('open_tasks', 0)}, "
+        f"open_blockers={counts.get('open_blockers', 0)}"
+    )
+    issues = health.get("issues", [])
+    if not issues:
+        lines.append("Issues: none")
+        lines.append("Suggested action: keep collecting focused notes and update the brief when the work stream changes.")
+        return "\n".join(lines)
+
+    lines.append("Issues:")
+    for issue in issues:
+        lines.append(f"- {issue['severity'].upper()} {issue['code']}: {issue['message']}")
+    lines.append("Suggested actions:")
+    for issue in issues:
+        lines.append(f"- {issue['suggestion']}")
     return "\n".join(lines)
 
 
