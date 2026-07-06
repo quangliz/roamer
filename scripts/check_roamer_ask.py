@@ -39,6 +39,8 @@ def main():
         assert "--commands" in help_result.stdout
         assert "--recent-traces" in help_result.stdout
         assert "--skills" in help_result.stdout
+        assert "--mcp-tools" in help_result.stdout
+        assert "--compact-history" in help_result.stdout
 
         invalid_result = run([launcher, "--backend", "cli", "--mode", "launch"])
         assert invalid_result.returncode == 2, invalid_result.stdout
@@ -59,6 +61,11 @@ def main():
         assert '"--skills"' in quick_skills.stdout
         assert "Ask Clawd:" not in quick_skills.stdout
 
+        quick_mcp_tools = run([launcher, "--mcp-tools"])
+        assert quick_mcp_tools.returncode == 0, quick_mcp_tools.stdout
+        assert '"--mcp-tools"' in quick_mcp_tools.stdout
+        assert "Ask Clawd:" not in quick_mcp_tools.stdout
+
         quick_traces = run([launcher, "--recent-traces"])
         assert quick_traces.returncode == 0, quick_traces.stdout
         assert '"--recent-traces"' in quick_traces.stdout
@@ -78,6 +85,11 @@ def main():
         assert "/note <text>" in quick_commands.stdout
         assert '"--query"' not in quick_commands.stdout
         assert "Ask Clawd:" not in quick_commands.stdout
+
+        quick_compact = run([launcher, "--compact-history"])
+        assert quick_compact.returncode == 0, quick_compact.stdout
+        assert '"--compact-history"' in quick_compact.stdout
+        assert "Ask Clawd:" not in quick_compact.stdout
 
         conflicting_actions = run([launcher, "--harness-status", "--context-health"])
         assert conflicting_actions.returncode == 2, conflicting_actions.stdout
@@ -129,6 +141,15 @@ def main():
         assert '"--skills"' in slash_skills.stdout
         assert '"--query"' not in slash_skills.stdout
 
+        slash_mcp = run([launcher, "--backend", "cli"], input="/mcp\n")
+        assert slash_mcp.returncode == 0, slash_mcp.stdout
+        assert '"--mcp-tools"' in slash_mcp.stdout
+        assert '"--query"' not in slash_mcp.stdout
+
+        slash_mcp_tools = run([launcher, "--backend", "cli"], input="/mcp-tools\n")
+        assert slash_mcp_tools.returncode == 0, slash_mcp_tools.stdout
+        assert '"--mcp-tools"' in slash_mcp_tools.stdout
+
         slash_traces = run([launcher, "--backend", "cli"], input="/traces\n")
         assert slash_traces.returncode == 0, slash_traces.stdout
         assert '"--recent-traces"' in slash_traces.stdout
@@ -166,6 +187,11 @@ def main():
         slash_recap = run([launcher, "--backend", "cli"], input="/recap\n")
         assert slash_recap.returncode == 0, slash_recap.stdout
         assert '"--session-recap"' in slash_recap.stdout
+
+        slash_compact = run([launcher, "--backend", "cli"], input="/compact\n")
+        assert slash_compact.returncode == 0, slash_compact.stdout
+        assert '"--compact-history"' in slash_compact.stdout
+        assert '"--query"' not in slash_compact.stdout
 
         slash_help = run([launcher, "--backend", "cli"], input="/help\n")
         assert slash_help.returncode == 0, slash_help.stdout
@@ -252,6 +278,11 @@ def main():
         assert '"--query", "/skills", "--mode", "chat"' in slash_chat_skills_text.stdout
         assert '"--skills"' not in slash_chat_skills_text.stdout
 
+        slash_chat_mcp_text = run([launcher, "--backend", "cli"], input="/chat /mcp\n")
+        assert slash_chat_mcp_text.returncode == 0, slash_chat_mcp_text.stdout
+        assert '"--query", "/mcp", "--mode", "chat"' in slash_chat_mcp_text.stdout
+        assert '"--mcp-tools"' not in slash_chat_mcp_text.stdout
+
         slash_chat_traces_text = run([launcher, "--backend", "cli"], input="/chat /traces\n")
         assert slash_chat_traces_text.returncode == 0, slash_chat_traces_text.stdout
         assert '"--query", "/traces", "--mode", "chat"' in slash_chat_traces_text.stdout
@@ -261,6 +292,11 @@ def main():
         assert slash_chat_bad_text.returncode == 0, slash_chat_bad_text.stdout
         assert '"--query", "/bad Explain feedback", "--mode", "chat"' in slash_chat_bad_text.stdout
         assert '"--feedback-latest"' not in slash_chat_bad_text.stdout
+
+        slash_chat_compact_text = run([launcher, "--backend", "cli"], input="/chat /compact\n")
+        assert slash_chat_compact_text.returncode == 0, slash_chat_compact_text.stdout
+        assert '"--query", "/compact", "--mode", "chat"' in slash_chat_compact_text.stdout
+        assert '"--compact-history"' not in slash_chat_compact_text.stdout
 
         env_choose = os.environ.copy()
         env_choose["ROAMER_INPUT_BACKEND"] = "cli"

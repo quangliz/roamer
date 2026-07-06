@@ -23,7 +23,8 @@ fi
 usage() {
     cat >&2 <<'EOF'
 Usage: roamer-ask [--backend auto|qt|zenity|cli] [--mode chat|assist|act] [--choose-mode]
-       roamer-ask --harness-status|--tool-policy|--skills|--recent-traces|--context-health|--work-brief|--session-recap
+       roamer-ask --harness-status|--tool-policy|--skills|--mcp-tools|--recent-traces|--context-health|--work-brief|--session-recap
+       roamer-ask --compact-history
        roamer-ask --commands
 
 Environment:
@@ -62,7 +63,7 @@ while [ "$#" -gt 0 ]; do
             CHOOSE_MODE="1"
             shift
             ;;
-        --harness-status|--tool-policy|--skills|--recent-traces|--context-health|--work-brief|--session-recap|--commands)
+        --harness-status|--tool-policy|--skills|--mcp-tools|--recent-traces|--context-health|--work-brief|--session-recap|--compact-history|--commands)
             if [ -n "$ACTION" ]; then
                 echo "Only one quick action can be used at a time" >&2
                 usage
@@ -142,6 +143,7 @@ Read-only:
 - /status: show harness status
 - /policy or /permissions: show tool policy and approvals
 - /skills: list available workflow skills
+- /mcp or /mcp-tools: list configured MCP tools
 - /traces or /runs: show recent trace health
 - /good [note]: mark the latest trace as pass
 - /bad [note]: mark the latest trace as fail
@@ -152,6 +154,7 @@ Read-only:
 - /help or /commands: show this command list
 
 Short-term context:
+- /compact: compact older chat history into working_notes.json
 - /note <text>: add a working note
 - /goal <text> or /focus <text>: set work focus
 - /task <text>: add a task
@@ -196,6 +199,7 @@ set_query_action() {
         /status|/harness-status) QUERY_ACTION_ARGS=("--harness-status") ;;
         /policy|/tool-policy|/permissions) QUERY_ACTION_ARGS=("--tool-policy") ;;
         /skills) QUERY_ACTION_ARGS=("--skills") ;;
+        /mcp|/mcp-tools) QUERY_ACTION_ARGS=("--mcp-tools") ;;
         /traces|/recent-traces|/runs) QUERY_ACTION_ARGS=("--recent-traces") ;;
         /good) QUERY_ACTION_ARGS=("--feedback-latest" "--feedback-rating" "pass") ;;
         "/good "*) QUERY_ACTION_ARGS=("--feedback-latest" "--feedback-rating" "pass" "--feedback-note" "${1:6}") ;;
@@ -208,6 +212,7 @@ set_query_action() {
         /health|/context-health) QUERY_ACTION_ARGS=("--context-health") ;;
         /work|/work-brief) QUERY_ACTION_ARGS=("--work-brief") ;;
         /recap|/session-recap) QUERY_ACTION_ARGS=("--session-recap") ;;
+        /compact) QUERY_ACTION_ARGS=("--compact-history") ;;
         "/note "*) QUERY_ACTION_ARGS=("--add-working-note" "${1:6}") ;;
         "/goal "*) QUERY_ACTION_ARGS=("--set-work-focus" "${1:6}") ;;
         "/focus "*) QUERY_ACTION_ARGS=("--set-work-focus" "${1:7}") ;;

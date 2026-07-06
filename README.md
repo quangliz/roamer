@@ -316,10 +316,12 @@ ROAMER_CHOOSE_MODE=1 ./roamer-ask
 ./roamer-ask --harness-status
 ./roamer-ask --tool-policy
 ./roamer-ask --skills
+./roamer-ask --mcp-tools
 ./roamer-ask --recent-traces
 ./roamer-ask --context-health
 ./roamer-ask --work-brief
 ./roamer-ask --session-recap
+./roamer-ask --compact-history
 ./roamer-ask --commands
 ```
 
@@ -329,14 +331,17 @@ selects `chat`, `assist`, or `act` for that prompt. Use
 for a single turn. The status, tool-policy, recent-traces, context-health,
 skills, work-brief, session-recap, and commands quick actions do not open the
 prompt UI or call the model. From the normal prompt, `/status`, `/policy`,
-`/permissions`, `/skills`, `/traces`, `/runs`, `/health`, `/work`, `/recap`,
-`/help`, and `/commands` run local quick actions and mirror the result to the
-speech bubble when the roamer socket is available. Prompt commands `/good [note]`,
+`/permissions`, `/skills`, `/mcp`, `/mcp-tools`, `/traces`, `/runs`,
+`/health`, `/work`, `/recap`, `/help`, and `/commands` run local quick actions
+and mirror the result to the speech bubble when the roamer socket is available.
+Prompt commands `/good [note]`,
 `/bad [note]`, and `/feedback pass|fail [note]` label the latest trace for the
-improvement loop. Prompt command `/note ...` adds a short-term working note.
-Prompt commands `/goal ...` or `/focus ...`, `/task ...`, `/blocker ...`,
-`/decision ...`, and `/done <id>` update the short-term work brief directly.
-Prefix a normal prompt with `/chat ...`, `/assist ...`, `/act ...`, or
+improvement loop. Prompt command `/compact` compacts older chat history into
+`working_notes.json` without calling the model. Prompt command `/note ...` adds
+a short-term working note. Prompt commands `/goal ...` or `/focus ...`,
+`/task ...`, `/blocker ...`, `/decision ...`, and `/done <id>` update the
+short-term work brief directly. Prefix a normal prompt with `/chat ...`,
+`/assist ...`, `/act ...`, or
 `/mode chat ...` to select the run mode for just that query.
 
 To bypass the query UI:
@@ -354,6 +359,8 @@ python3 agent/agent.py --forget-memory 12
 python3 agent/agent.py --list-working-notes
 python3 agent/agent.py --add-working-note "Remember this for the current task"
 python3 agent/agent.py --clear-working-notes
+python3 agent/agent.py --compact-history
+python3 agent/agent.py --compact-history --compact-keep-messages 8
 python3 agent/agent.py --work-brief
 python3 agent/agent.py --set-work-focus "Prepare the Roamer harness milestone"
 python3 agent/agent.py --add-work-task "Run make test after the next harness change"
@@ -371,6 +378,8 @@ python3 agent/agent.py --session-recap
 python3 agent/agent.py --harness-status
 python3 agent/agent.py --tool-policy
 python3 agent/agent.py --skills
+python3 agent/agent.py --mcp-tools
+python3 agent/agent.py --mcp-tools docs
 python3 agent/agent.py --clear-work-brief
 python3 agent/agent.py --recent-traces
 python3 agent/agent.py --feedback-latest --feedback-rating pass --feedback-note "Helpful answer"
@@ -395,7 +404,9 @@ personal memory. The agent can use `list_working_notes`, `add_working_note`, and
 `clear_working_notes` to keep lightweight task state across turns; the user can
 also add one directly with `--add-working-note` or `/note ...`. Older chat turns
 are compacted into `working_notes.json` before they are trimmed from
-`history.json`.
+`history.json`. Use `--compact-history` or `/compact` to manually compact older
+chat history into the same short-term summary while retaining the newest
+messages in `history.json`.
 
 The structured work brief is a scan-friendly layer over the same short-term
 context store. It tracks the current focus plus tasks, blockers, decisions, and
@@ -432,6 +443,9 @@ configured skill directories without loading full skill instructions or calling
 the model. This mirrors Codex-style progressive disclosure: the prompt sees a
 small skill catalog, and a full `SKILL.md` is read only when a task actually
 matches that workflow.
+`--mcp-tools` and prompt commands `/mcp` or `/mcp-tools` list configured MCP
+server tools without calling the model, giving the user a quick integration
+diagnostic before asking Roamer to use an external system.
 When `context_health_in_prompt` is enabled, those warnings are added to the run
 prompt only when issues are present, so Roamer can ask for clarification or
 suggest a brief refresh at the right moment.

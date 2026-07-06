@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+import json
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -122,6 +124,25 @@ def main():
 
         assert "not configured" in list_mcp_tools_from_config(config, "missing")
         assert "disabled" in list_mcp_tools_from_config(config, "disabled")
+
+        home_dir = os.path.join(tmp, "home")
+        roamer_dir = os.path.join(home_dir, ".roamer")
+        os.makedirs(roamer_dir)
+        with open(os.path.join(roamer_dir, "config.json"), "w", encoding="utf-8") as f:
+            json.dump(config, f)
+        env = os.environ.copy()
+        env["HOME"] = home_dir
+        cli_result = subprocess.run(
+            [sys.executable, os.path.join(ROOT_DIR, "agent", "agent.py"), "--mcp-tools", "fake"],
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=10,
+        )
+        assert cli_result.returncode == 0, cli_result.stdout
+        assert "[fake] echo" in cli_result.stdout
+        assert "hidden" not in cli_result.stdout
 
     print("mcp client checks passed")
 

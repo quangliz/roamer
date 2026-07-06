@@ -62,6 +62,7 @@ from trace_eval import (
     format_trace_report,
     load_trace,
 )
+from mcp_client import list_mcp_tools_from_config
 from status_report import format_harness_status, format_skills_report, format_tool_policy_report
 import socket
 
@@ -284,6 +285,67 @@ def load_history_records(max_records: int = 8) -> list[dict]:
 
 def format_history_records_for_proposal(records: list[dict]) -> str:
     return "\n".join(f"{item.get('role', 'message')}: {item.get('content', '')}" for item in records)
+
+
+def compact_history(keep_messages: int = 4, summary_max_entries: int = 12) -> dict:
+    keep_messages = max(0, int(keep_messages))
+    summary_max_entries = max(1, int(summary_max_entries))
+    if not os.path.exists(HISTORY_PATH):
+        return {
+            "history_path": HISTORY_PATH,
+            "before": 0,
+            "after": 0,
+            "compacted": 0,
+            "summary_entries": 0,
+        }
+    try:
+        with open(HISTORY_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as e:
+        raise ValueError(f"could not read history: {e}") from e
+    if not isinstance(data, list):
+        raise ValueError("history file must contain a JSON list")
+
+    before = len(data)
+    split_at = max(0, before - keep_messages)
+    compacted = data[:split_at]
+    retained = data[split_at:]
+    records = []
+    for item in compacted:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "message")
+        text = content_to_text(item.get("content", "")).strip()
+        if text:
+            records.append({"role": role, "content": text})
+
+    summary_entries = append_history_summary(records, max_entries=summary_max_entries)
+    os.makedirs(os.path.dirname(HISTORY_PATH), exist_ok=True)
+    with open(HISTORY_PATH, "w", encoding="utf-8") as f:
+        json.dump(retained, f, indent=2, ensure_ascii=False)
+    return {
+        "history_path": HISTORY_PATH,
+        "before": before,
+        "after": len(retained),
+        "compacted": len(compacted),
+        "summary_entries": summary_entries,
+    }
+
+
+def format_compact_history_report(result: dict) -> str:
+    lines = [
+        "# Roamer Context Compact",
+        "",
+        f"- History path: {result.get('history_path', HISTORY_PATH)}",
+        f"- Messages before: {result.get('before', 0)}",
+        f"- Messages retained: {result.get('after', 0)}",
+        f"- Messages compacted: {result.get('compacted', 0)}",
+        f"- Summary entries added: {result.get('summary_entries', 0)}",
+        "",
+        "Older message snippets now live in the compacted conversation summary inside working_notes.json.",
+        "This command is local and does not call the model.",
+    ]
+    return "\n".join(lines)
 
 
 def maybe_write_turn_work_brief_proposal(config: dict, query: str, final_response: str, tracer=None) -> str:
@@ -967,6 +1029,8 @@ if __name__ == "__main__":
     parser.add_argument("--list-working-notes", action="store_true", help="List short-term working notes and exit")
     parser.add_argument("--add-working-note", type=str, help="Add a short-term working note and exit")
     parser.add_argument("--clear-working-notes", action="store_true", help="Clear short-term working notes and exit")
+    parser.add_argument("--compact-history", action="store_true", help="Compact older chat history into working_notes.json and exit")
+    parser.add_argument("--compact-keep-messages", type=int, default=4, help="Recent history messages to keep with --compact-history")
     parser.add_argument("--work-brief", action="store_true", help="List structured short-term work focus, tasks, blockers, decisions, and links")
     parser.add_argument("--set-work-focus", type=str, help="Set structured short-term work focus and exit")
     parser.add_argument("--add-work-task", type=str, help="Add a task to the structured short-term work brief and exit")
@@ -986,6 +1050,7 @@ if __name__ == "__main__":
     parser.add_argument("--harness-status", action="store_true", help="Report current Roamer harness, permissions, context, work, and observability status")
     parser.add_argument("--tool-policy", action="store_true", help="Report local and external tool risk classes and approval behavior")
     parser.add_argument("--skills", action="store_true", help="List discovered Roamer skills/workflows without calling the model")
+    parser.add_argument("--mcp-tools", nargs="?", const="", help="List tools exposed by configured MCP servers without calling the model")
     parser.add_argument("--trace-report", type=str, help="Evaluate a Roamer JSONL trace and exit")
     parser.add_argument("--recent-traces", action="store_true", help="Summarize recent Roamer traces without calling the model")
     parser.add_argument("--trace-retrospective", nargs="*", help="Evaluate multiple JSONL traces, or omit paths to use recent traces")
@@ -1027,6 +1092,15 @@ if __name__ == "__main__":
     elif args.clear_working_notes:
         count = clear_working_notes()
         print(f"Cleared {count} working note(s).")
+    elif args.compact_history:
+        try:
+            print(format_compact_history_report(compact_history(
+                keep_messages=args.compact_keep_messages,
+                summary_max_entries=load_config().get("history_summary_max_entries", 12),
+            )))
+        except Exception as e:
+            print(f"Error compacting history: {e}")
+            sys.exit(1)
     elif args.work_brief:
         print(format_work_brief())
     elif args.set_work_focus is not None:
@@ -1107,6 +1181,8 @@ if __name__ == "__main__":
         print(format_tool_policy_report(load_config()))
     elif args.skills:
         print(format_skills_report(load_config()))
+    elif args.mcp_tools is not None:
+        print(list_mcp_tools_from_config(load_config(), server_name=(args.mcp_tools or "").strip()))
     elif args.trace_report:
         events = load_trace(args.trace_report)
         issues = evaluate_trace_events(events)

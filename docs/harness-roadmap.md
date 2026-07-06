@@ -127,6 +127,9 @@ Status: first pass implemented.
 - Add `--skills`, `skills_report`, and `/skills` as a read-only workflow
   catalog, mirroring Codex-style skill metadata plus progressive disclosure of
   full `SKILL.md` files.
+- Add `--mcp-tools`, `/mcp`, and `/mcp-tools` as a read-only integration
+  catalog, matching Codex-style MCP inspection before the model uses external
+  tools.
 - Add explicit run modes: `chat` disables tool binding for pure Q&A, `assist`
   is the default work-support loop, and `act` is a tool-forward mode that still
   honors harness policy and approvals.
@@ -145,6 +148,8 @@ Status: first pass implemented.
 - Add `--commands` plus `/help` and `/commands` as a local command-discovery
   surface, giving the desktop prompt a small equivalent of Codex's slash
   command popup.
+- Add `--compact-history` plus `/compact` as a local context-management command
+  for manually summarizing older chat turns without calling the model.
 - Add `/note ...` and `--add-working-note` so the user can add short-term
   scratchpad context from the desktop prompt without creating durable memory.
 - Add explicit work-state prompt commands `/goal`, `/focus`, `/task`,
@@ -205,6 +210,9 @@ Status: first pass implemented.
   from sqlite-vec long-term memory.
 - Compact old chat turns into `working_notes.json` before trimming
   `history.json`.
+- Add manual compaction through `--compact-history` and `/compact`, retaining
+  the newest messages in `history.json` while moving older snippets into the
+  compacted conversation summary.
 - Log memory lookup/write/decision events in traces.
 - Follow-up: replace deterministic snippets with model-assisted summaries once
   quality can be evaluated, and add explicit skill-activation traces when a
@@ -232,6 +240,9 @@ Status: first stdio-adapter pass implemented.
   `external_tool_policies`.
 - Add run-start MCP catalog discovery so enabled server/tool schemas are added
   to the harness context and traced as `mcp_catalog_collected`.
+- Expose MCP tool listing directly through `--mcp-tools`, `/mcp`, and
+  `/mcp-tools` so users can inspect configured integrations without invoking
+  the model.
 - Keep execution behind `call_mcp_tool` for now so dynamic schemas do not bypass
   approval and policy checks.
 - Follow-up: add Streamable HTTP/OAuth support and richer direct tool binding

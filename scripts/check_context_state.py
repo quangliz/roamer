@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import json
 import os
 import sys
 import tempfile
@@ -99,6 +100,34 @@ def main():
         assert "Compacted conversation summary:" in recap_with_history
         assert "Working notes:" in recap_with_history
         assert "assistant turn 3" in recap_with_history
+
+        with open(agent.HISTORY_PATH, "w", encoding="utf-8") as f:
+            json.dump(
+                [
+                    {"role": "human", "content": "manual compact user 0"},
+                    {"role": "ai", "content": "manual compact assistant 0"},
+                    {"role": "human", "content": "manual compact user 1"},
+                    {"role": "ai", "content": "manual compact assistant 1"},
+                    {"role": "human", "content": "manual compact user 2"},
+                ],
+                f,
+            )
+        compact_result = agent.compact_history(keep_messages=2, summary_max_entries=8)
+        assert compact_result["before"] == 5
+        assert compact_result["after"] == 2
+        assert compact_result["compacted"] == 3
+        assert compact_result["summary_entries"] == 3
+        compact_report = agent.format_compact_history_report(compact_result)
+        assert "# Roamer Context Compact" in compact_report
+        assert "Messages retained: 2" in compact_report
+        with open(agent.HISTORY_PATH, "r", encoding="utf-8") as f:
+            retained_history = json.load(f)
+        assert [item["content"] for item in retained_history] == [
+            "manual compact assistant 1",
+            "manual compact user 2",
+        ]
+        prompt_after_manual_compact = context_state.format_context_state_for_prompt()
+        assert "manual compact user 0" in prompt_after_manual_compact
 
         proposal_path = os.path.join(tmp, "proposal.md")
         proposal_json_path = os.path.join(tmp, "proposal.json")
