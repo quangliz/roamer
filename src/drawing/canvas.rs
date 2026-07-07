@@ -1,39 +1,90 @@
 use crate::drawing::SpeechLayout;
 use crate::drawing::text::{create_text_layout, draw_wrapped_text};
-use crate::mascot::{AnimatedPetAsset, draw_animated_pet_asset, draw_pet_asset};
+use crate::mascot::{
+    AnimatedPetAsset, draw_animated_pet_asset, draw_pet_asset, draw_pet_asset_at_phase,
+};
 use crate::state::{CHAR_H, CHAR_W, Roamer, RoamerState};
 use pangocairo::functions::show_layout;
 
 type Color = (f64, f64, f64, f64);
 
-const UI_BG: Color = (0.015, 0.020, 0.025, 0.92);
-const UI_EDGE: Color = (0.54, 1.00, 0.73, 0.96);
-const UI_EDGE_DIM: Color = (0.04, 0.34, 0.26, 0.94);
-const UI_TEXT: Color = (0.84, 1.00, 0.88, 1.00);
-const UI_AMBER: Color = (1.00, 0.74, 0.25, 0.98);
-const UI_CYAN: Color = (0.26, 0.82, 1.00, 0.95);
-const UI_MAGENTA: Color = (1.00, 0.38, 0.70, 0.92);
+const UI_BG: Color = (0.0, 0.0, 0.0, 0.90);
+const ROAMER_COLOR: Color = (0.87, 0.53, 0.43, 0.96);
+const UI_TEXT: Color = (0.87, 0.53, 0.43, 1.00);
+const BUBBLE_RADIUS: f64 = 8.0;
+const CONTROL_RADIUS: f64 = 5.0;
 
 fn set_color(cr: &cairo::Context, color: Color) {
     cr.set_source_rgba(color.0, color.1, color.2, color.3);
 }
 
-fn fill_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, color: Color) {
+fn rounded_rect_path(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, radius: f64) {
+    let radius = radius.min(w / 2.0).min(h / 2.0);
+    let x = x.round();
+    let y = y.round();
+    let w = w.round();
+    let h = h.round();
+
+    cr.new_sub_path();
+    cr.arc(
+        x + w - radius,
+        y + radius,
+        radius,
+        -std::f64::consts::FRAC_PI_2,
+        0.0,
+    );
+    cr.arc(
+        x + w - radius,
+        y + h - radius,
+        radius,
+        0.0,
+        std::f64::consts::FRAC_PI_2,
+    );
+    cr.arc(
+        x + radius,
+        y + h - radius,
+        radius,
+        std::f64::consts::FRAC_PI_2,
+        std::f64::consts::PI,
+    );
+    cr.arc(
+        x + radius,
+        y + radius,
+        radius,
+        std::f64::consts::PI,
+        std::f64::consts::PI * 1.5,
+    );
+    cr.close_path();
+}
+
+fn fill_rounded_rect(
+    cr: &cairo::Context,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    radius: f64,
+    color: Color,
+) {
     set_color(cr, color);
-    cr.rectangle(x.round(), y.round(), w.round(), h.round());
+    rounded_rect_path(cr, x, y, w, h, radius);
     let _ = cr.fill();
 }
 
-fn stroke_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, line_w: f64, color: Color) {
+fn stroke_rounded_rect(
+    cr: &cairo::Context,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    radius: f64,
+    line_w: f64,
+    color: Color,
+) {
     set_color(cr, color);
     cr.set_line_width(line_w);
     let offset = line_w / 2.0;
-    cr.rectangle(
-        x.round() + offset,
-        y.round() + offset,
-        (w - line_w).round(),
-        (h - line_w).round(),
-    );
+    rounded_rect_path(cr, x + offset, y + offset, w - line_w, h - line_w, radius);
     let _ = cr.stroke();
 }
 
@@ -108,8 +159,8 @@ mod tests {
         r.state = RoamerState::Walking;
         r.emote_slug.clear();
         r.music_playing = true;
-        assert_eq!(active_pet_asset_slug(&r), "music");
-        assert!(pet_asset_exists("music"));
+        assert_eq!(active_pet_asset_slug(&r), "crab-walking");
+        assert!(pet_asset_exists("music-overlay"));
     }
 
     #[test]
@@ -135,34 +186,20 @@ mod tests {
     }
 }
 
-fn draw_terminal_field(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64) {
-    fill_rect(cr, x + 2.0, y + 2.0, w, h, (0.0, 0.0, 0.0, 0.18));
-    fill_rect(cr, x, y, w, h, UI_BG);
-    stroke_rect(cr, x, y, w, h, 1.0, UI_EDGE);
-    fill_rect(cr, x + 1.0, y + h - 2.0, w - 2.0, 1.0, UI_EDGE_DIM);
+fn draw_speech_frame(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64) {
+    fill_rounded_rect(cr, x, y, w, h, BUBBLE_RADIUS, UI_BG);
+    stroke_rounded_rect(cr, x, y, w, h, BUBBLE_RADIUS, 1.5, ROAMER_COLOR);
 }
 
-fn draw_terminal_control(
-    cr: &cairo::Context,
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    label: &str,
-    accent: Color,
-) {
-    fill_rect(cr, x, y, w, h, UI_BG);
-    stroke_rect(cr, x, y, w, h, 1.0, accent);
+fn draw_speech_control(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, label: &str) {
+    fill_rounded_rect(cr, x, y, w, h, CONTROL_RADIUS, UI_BG);
+    stroke_rounded_rect(cr, x, y, w, h, CONTROL_RADIUS, 1.0, ROAMER_COLOR);
     draw_ascii_label(cr, label, x + 6.0, y + 2.0, w - 8.0, 8, UI_TEXT);
 }
 
 fn active_pet_asset_slug(r: &Roamer) -> &str {
     if !r.emote_slug.is_empty() {
         return r.emote_slug.as_str();
-    }
-
-    if r.music_playing {
-        return "music";
     }
 
     match r.state {
@@ -195,10 +232,15 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
     } else {
         r.tick
     };
+    let sleeping_tick = if r.state == RoamerState::Sleeping && r.emote_slug.is_empty() {
+        r.state_timer
+    } else {
+        r.tick
+    };
     let walking_phase = r.tick as usize;
     let idle_phase = idle_tick as usize;
     let happy_phase = r.tick as usize;
-    let sleeping_phase = r.tick as usize;
+    let sleeping_phase = sleeping_tick as usize;
     let thinking_phase = r.tick as usize;
     let asset_drawn = match slug {
         "crab-walking" => draw_animated_pet_asset(
@@ -251,10 +293,31 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
             asset_h,
             flip,
         ),
-        _ => draw_pet_asset(cr, slug, base_x, base_y, asset_w, asset_h, flip),
+        _ => draw_pet_asset_at_phase(
+            cr,
+            slug,
+            r.tick as usize,
+            base_x,
+            base_y,
+            asset_w,
+            asset_h,
+            flip,
+        ),
     };
     if !asset_drawn && slug != "static-base" {
         draw_pet_asset(cr, "static-base", base_x, base_y, asset_w, asset_h, flip);
+    }
+    if r.music_playing && r.emote_slug.is_empty() {
+        draw_pet_asset_at_phase(
+            cr,
+            "music-overlay",
+            r.tick as usize,
+            base_x,
+            base_y,
+            asset_w,
+            asset_h,
+            flip,
+        );
     }
 
     // Draw speech bubble if active
@@ -267,8 +330,7 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
         let bubble_w = speech.bubble_w;
         let bubble_h = speech.bubble_h;
 
-        draw_terminal_field(cr, bx, by, bubble_w, bubble_h);
-        draw_ascii_label(cr, ">", bx + 8.0, speech.text_y, 12.0, 10, UI_CYAN);
+        draw_speech_frame(cr, bx, by, bubble_w, bubble_h);
 
         draw_wrapped_text(
             cr,
@@ -278,24 +340,22 @@ pub fn roamer_draw(cr: &cairo::Context, r: &Roamer, screen_width: i32) {
             speech.text_w,
         );
 
-        draw_terminal_control(
+        draw_speech_control(
             cr,
             speech.continue_x,
             speech.continue_y,
             speech.continue_w,
             speech.continue_h,
             ">",
-            UI_AMBER,
         );
 
-        draw_terminal_control(
+        draw_speech_control(
             cr,
             speech.close_x,
             speech.close_y,
             speech.close_w,
             speech.close_h,
             "X",
-            UI_MAGENTA,
         );
     }
 }

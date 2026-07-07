@@ -38,7 +38,7 @@ pub fn get_wrapped_text_dimensions(
 pub fn draw_wrapped_text(cr: &cairo::Context, text: &str, x: f64, y: f64, max_width: f64) {
     let _ = cr.save();
     let layout = create_text_layout(cr, text, max_width, SPEECH_FONT_SIZE);
-    cr.set_source_rgb(0.84, 1.0, 0.88);
+    cr.set_source_rgb(0.87, 0.53, 0.43);
     cr.move_to(x, y);
     show_layout(cr, &layout);
     let _ = cr.restore();

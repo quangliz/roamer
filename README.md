@@ -578,13 +578,10 @@ Useful validation commands:
 ```bash
 make
 make test
-make compile-mascots
 ```
 
-`make compile-mascots` regenerates static SVG frame sets under
-`assets/pets/generated/` from the animated source SVGs. The native renderer
-loads those generated frames first and falls back to Rust materialization only
-when a generated frame set is unavailable.
+Animated mascot assets are rendered directly from their source SVGs by the
+native Cairo runtime. Static SVG assets still use librsvg.
 
 Keep native changes focused in `src/`. Important behavior boundaries:
 
@@ -592,6 +589,8 @@ Keep native changes focused in `src/`. Important behavior boundaries:
 - `src/socket/` owns the Unix socket protocol and command parsing.
 - `src/state/` owns movement and state transitions.
 - `src/drawing/` owns visual rendering and speech bubble layout.
+- `src/mascot/` owns SVG asset loading, runtime animated-SVG rendering, and
+  mascot scaling.
 - `agent/tools.py` can execute local shell commands, read/write files, and open
   apps, so changes there need extra safety review.
 

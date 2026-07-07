@@ -1,3 +1,4 @@
+use super::animated_svg::animated_svg_frame_source;
 use cairo::Context;
 use libc::{c_char, c_int, c_void};
 use std::cell::RefCell;
@@ -93,7 +94,7 @@ unsafe extern "C" {
     fn g_error_free(error: *mut GError);
 }
 
-struct SvgHandle {
+pub(crate) struct SvgHandle {
     raw: *mut RsvgHandle,
     viewbox: RsvgRectangle,
 }
@@ -110,8 +111,7 @@ impl Drop for SvgHandle {
 
 thread_local! {
     static SVG_CACHE: RefCell<HashMap<PathBuf, SvgHandle>> = RefCell::new(HashMap::new());
-    static ANIMATED_SVG_CACHE: RefCell<HashMap<(AnimatedPetAsset, usize), SvgHandle>> = RefCell::new(HashMap::new());
-    static GENERATED_FRAME_COUNTS: RefCell<HashMap<String, Option<usize>>> = RefCell::new(HashMap::new());
+    static ANIMATED_SVG_CACHE: RefCell<HashMap<(PathBuf, usize), SvgHandle>> = RefCell::new(HashMap::new());
 }
 
 pub fn normalize_emote_slug(raw: &str) -> Option<String> {
@@ -162,15 +162,54 @@ pub fn draw_pet_asset(
         return false;
     };
 
+    draw_static_pet_asset_path(cr, &path, x, y, width, height, flip)
+}
+
+pub fn draw_pet_asset_at_phase(
+    cr: &Context,
+    slug: &str,
+    phase: usize,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    flip: bool,
+) -> bool {
+    let Some(slug) = normalize_emote_slug(slug) else {
+        return false;
+    };
+    if slug == "clear" {
+        return false;
+    }
+    let Some(path) = pet_asset_path(&slug) else {
+        return false;
+    };
+
+    if draw_materialized_animated_pet_asset(cr, &path, phase, x, y, width, height, flip) {
+        return true;
+    }
+
+    draw_static_pet_asset_path(cr, &path, x, y, width, height, flip)
+}
+
+fn draw_static_pet_asset_path(
+    cr: &Context,
+    path: &Path,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    flip: bool,
+) -> bool {
     SVG_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if !cache.contains_key(&path) {
-            let Ok(handle) = load_svg_handle(&path) else {
+        if !cache.contains_key(path) {
+            let Ok(handle) = load_svg_handle(path) else {
                 return false;
             };
-            cache.insert(path.clone(), handle);
+            cache.insert(path.to_path_buf(), handle);
         }
-        let Some(handle) = cache.get(&path) else {
+        let Some(handle) = cache.get(path) else {
             return false;
         };
         render_svg_handle(cr, handle, x, y, width, height, flip).is_ok()
@@ -187,29 +226,12 @@ pub fn draw_animated_pet_asset(
     height: f64,
     flip: bool,
 ) -> bool {
-    if let Some(frame_count) = generated_frame_count(asset.slug())
-        && draw_generated_animated_pet_asset(
-            cr,
-            asset,
-            frame_count,
-            phase,
-            x,
-            y,
-            width,
-            height,
-            flip,
-        )
-    {
-        return true;
-    }
-
-    draw_pet_asset(cr, asset.slug(), x, y, width, height, flip)
+    draw_pet_asset_at_phase(cr, asset.slug(), phase, x, y, width, height, flip)
 }
 
-fn draw_generated_animated_pet_asset(
+fn draw_materialized_animated_pet_asset(
     cr: &Context,
-    asset: AnimatedPetAsset,
-    frame_count: usize,
+    path: &Path,
     phase: usize,
     x: f64,
     y: f64,
@@ -217,21 +239,18 @@ fn draw_generated_animated_pet_asset(
     height: f64,
     flip: bool,
 ) -> bool {
+    let Some((frame_count, frame_source)) = animated_svg_frame_source(path, phase) else {
+        return false;
+    };
     ANIMATED_SVG_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        let phase = phase % frame_count;
-        let key = (asset, phase);
+        let phase = phase % frame_count.max(1);
+        let key = (path.to_path_buf(), phase);
         if !cache.contains_key(&key) {
-            let Some(path) = generated_frame_path(asset.slug(), phase, frame_count) else {
+            let Ok(handle) = load_svg_handle_from_data(frame_source.as_bytes()) else {
                 return false;
             };
-            let Ok(frame) = std::fs::read(path) else {
-                return false;
-            };
-            let Ok(handle) = load_svg_handle_from_data(&frame) else {
-                return false;
-            };
-            cache.insert(key, handle);
+            cache.insert(key.clone(), handle);
         }
         let Some(handle) = cache.get(&key) else {
             return false;
@@ -272,7 +291,7 @@ fn is_shadow_rect_line(line: &str) -> bool {
     line.contains("<rect") && line.contains("shadow") && line.contains("fill=\"#000")
 }
 
-fn load_svg_handle_from_data(data: &[u8]) -> Result<SvgHandle, String> {
+pub(crate) fn load_svg_handle_from_data(data: &[u8]) -> Result<SvgHandle, String> {
     let mut error = ptr::null_mut();
     let raw = unsafe { rsvg_handle_new_from_data(data.as_ptr(), data.len(), &mut error) };
     if raw.is_null() {
@@ -375,48 +394,6 @@ fn pet_asset_path(slug: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-fn generated_frame_count(slug: &str) -> Option<usize> {
-    GENERATED_FRAME_COUNTS.with(|counts| {
-        let mut counts = counts.borrow_mut();
-        if !counts.contains_key(slug) {
-            let count = generated_manifest_path(slug)
-                .and_then(|path| std::fs::read_to_string(path).ok())
-                .and_then(|manifest| parse_generated_frame_count(&manifest));
-            counts.insert(slug.to_string(), count);
-        }
-        counts.get(slug).copied().flatten()
-    })
-}
-
-fn generated_manifest_path(slug: &str) -> Option<PathBuf> {
-    pet_asset_dirs()
-        .iter()
-        .map(|dir| dir.join("generated").join(slug).join("manifest.json"))
-        .find(|path| path.is_file())
-}
-
-fn generated_frame_path(slug: &str, phase: usize, frame_count: usize) -> Option<PathBuf> {
-    let width = (frame_count.saturating_sub(1)).to_string().len();
-    let file_name = format!("frame-{phase:0width$}.svg");
-    pet_asset_dirs()
-        .iter()
-        .map(|dir| dir.join("generated").join(slug).join(&file_name))
-        .find(|path| path.is_file())
-}
-
-fn parse_generated_frame_count(manifest: &str) -> Option<usize> {
-    let key = "\"frame_count\"";
-    let after_key = manifest.get(manifest.find(key)? + key.len()..)?;
-    let after_colon = after_key.get(after_key.find(':')? + 1..)?;
-    let digits: String = after_colon
-        .trim_start()
-        .chars()
-        .take_while(|ch| ch.is_ascii_digit())
-        .collect();
-    let count = digits.parse::<usize>().ok()?;
-    (count > 0).then_some(count)
-}
-
 fn pet_asset_dirs() -> &'static Vec<PathBuf> {
     static DIRS: OnceLock<Vec<PathBuf>> = OnceLock::new();
     DIRS.get_or_init(|| {
@@ -460,8 +437,8 @@ fn push_existing_dir(dirs: &mut Vec<PathBuf>, dir: PathBuf) {
 mod tests {
     use super::{
         AnimatedPetAsset, RsvgRectangle, draw_animated_pet_asset, draw_pet_asset,
-        generated_frame_count, materialize_static_svg, normalize_emote_slug,
-        normalized_render_viewport, parse_generated_frame_count,
+        draw_pet_asset_at_phase, materialize_static_svg, normalize_emote_slug,
+        normalized_render_viewport,
     };
 
     #[test]
@@ -502,6 +479,22 @@ mod tests {
     fn rendered_sleeping_frames_are_visibly_different() {
         let first = render_sleeping_frame(0);
         let later = render_sleeping_frame(45);
+
+        assert_ne!(first, later);
+    }
+
+    #[test]
+    fn phase_aware_plain_asset_draw_animates_supported_svg() {
+        let first = render_pet_asset_at_phase("sleeping", 0);
+        let later = render_pet_asset_at_phase("sleeping", 45);
+
+        assert_ne!(first, later);
+    }
+
+    #[test]
+    fn music_overlay_asset_animates() {
+        let first = render_pet_asset_at_phase("music-overlay", 0);
+        let later = render_pet_asset_at_phase("music-overlay", 10);
 
         assert_ne!(first, later);
     }
@@ -567,29 +560,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_generated_frame_count_manifest() {
-        assert_eq!(
-            parse_generated_frame_count(r#"{ "frame_count": 320, "fps": 20 }"#),
-            Some(320)
-        );
-        assert_eq!(parse_generated_frame_count(r#"{ "frame_count": 0 }"#), None);
-        assert_eq!(parse_generated_frame_count(r#"{ "frames": 320 }"#), None);
-    }
-
-    #[test]
-    fn finds_compiled_frames_for_builtin_animated_assets() {
-        for (asset, count) in [
-            (AnimatedPetAsset::Walking, 80),
-            (AnimatedPetAsset::Idle, 320),
-            (AnimatedPetAsset::Happy, 120),
-            (AnimatedPetAsset::Sleeping, 360),
-            (AnimatedPetAsset::Thinking, 160),
-        ] {
-            assert_eq!(generated_frame_count(asset.slug()), Some(count));
-        }
-    }
-
-    #[test]
     fn removes_shadow_rects_before_native_rendering() {
         let source = r##"<svg>
   <rect id="ground-shadow" class="shadow-anim" x="3" y="15" width="9" height="1" fill="#000000"/>
@@ -632,6 +602,17 @@ mod tests {
                 120.0,
                 120.0,
                 false
+            ));
+        }
+        surface.data().unwrap().to_vec()
+    }
+
+    fn render_pet_asset_at_phase(slug: &str, phase: usize) -> Vec<u8> {
+        let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 120, 120).unwrap();
+        {
+            let cr = cairo::Context::new(&surface).unwrap();
+            assert!(draw_pet_asset_at_phase(
+                &cr, slug, phase, 0.0, 0.0, 120.0, 120.0, false
             ));
         }
         surface.data().unwrap().to_vec()

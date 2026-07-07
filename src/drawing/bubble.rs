@@ -22,16 +22,15 @@ pub fn roamer_get_speech_layout(
     let (text_w, text_h) = get_wrapped_text_dimensions(cr, &r.speech_text, max_text_w);
 
     let pad_x = 12.0;
-    let prompt_w = 12.0;
     let button_h = 16.0;
     let controls_h = button_h + 8.0;
 
-    let mut bubble_w = text_w + pad_x * 2.0 + prompt_w;
+    let mut bubble_w = text_w + pad_x * 2.0;
     if bubble_w < 190.0 {
         bubble_w = 190.0;
     }
-    if bubble_w > max_text_w + pad_x * 2.0 + prompt_w {
-        bubble_w = max_text_w + pad_x * 2.0 + prompt_w;
+    if bubble_w > max_text_w + pad_x * 2.0 {
+        bubble_w = max_text_w + pad_x * 2.0;
     }
 
     let mut bubble_h = text_h + 18.0 + controls_h;
@@ -64,9 +63,9 @@ pub fn roamer_get_speech_layout(
     layout.bubble_y = by;
     layout.bubble_w = bubble_w;
     layout.bubble_h = bubble_h;
-    layout.text_x = bx + pad_x + prompt_w;
+    layout.text_x = bx + pad_x;
     layout.text_y = by + 9.0;
-    layout.text_w = bubble_w - pad_x * 2.0 - prompt_w;
+    layout.text_w = bubble_w - pad_x * 2.0;
     layout.line_h = 0.0;
     layout.close_w = 18.0;
     layout.close_h = 16.0;
