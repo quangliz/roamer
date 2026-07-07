@@ -1,4 +1,4 @@
-use super::animated_svg::animated_svg_frame_source;
+use super::animated_svg::{animated_svg_frame_count, animated_svg_frame_source};
 use cairo::{Context, Format, ImageSurface};
 use libc::{c_char, c_int, c_void};
 use std::cell::RefCell;
@@ -112,6 +112,7 @@ impl Drop for SvgHandle {
 thread_local! {
     static SVG_CACHE: RefCell<HashMap<PathBuf, SvgHandle>> = RefCell::new(HashMap::new());
     static ANIMATED_SVG_CACHE: RefCell<HashMap<(PathBuf, usize), SvgHandle>> = RefCell::new(HashMap::new());
+    static FLIPPED_SURFACE_CACHE: RefCell<Option<(i32, i32, ImageSurface)>> = RefCell::new(None);
 }
 
 pub fn normalize_emote_slug(raw: &str) -> Option<String> {
@@ -239,14 +240,17 @@ fn draw_materialized_animated_pet_asset(
     height: f64,
     flip: bool,
 ) -> bool {
-    let Some((frame_count, frame_source)) = animated_svg_frame_source(path, phase) else {
+    let Some(frame_count) = animated_svg_frame_count(path) else {
         return false;
     };
+    let phase = phase % frame_count.max(1);
+    let key = (path.to_path_buf(), phase);
     ANIMATED_SVG_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        let phase = phase % frame_count.max(1);
-        let key = (path.to_path_buf(), phase);
         if !cache.contains_key(&key) {
+            let Some(frame_source) = animated_svg_frame_source(path, phase) else {
+                return false;
+            };
             let Ok(handle) = load_svg_handle_from_data(frame_source.as_bytes()) else {
                 return false;
             };
@@ -351,37 +355,50 @@ fn render_flipped_svg_handle(
 ) -> Result<(), String> {
     let surface_w = width.round().max(1.0) as i32;
     let surface_h = height.round().max(1.0) as i32;
-    let surface = ImageSurface::create(Format::ARgb32, surface_w, surface_h)
-        .map_err(|e| format!("could not create flipped SVG surface: {e:?}"))?;
-    let surface_cr = Context::new(&surface)
-        .map_err(|e| format!("could not create flipped SVG context: {e:?}"))?;
 
-    surface_cr.set_operator(cairo::Operator::Source);
-    surface_cr.set_source_rgba(0.0, 0.0, 0.0, 0.0);
-    let _ = surface_cr.paint();
-    surface_cr.set_operator(cairo::Operator::Over);
-    render_svg_document(
-        &surface_cr,
-        handle,
-        0.0,
-        0.0,
-        surface_w as f64,
-        surface_h as f64,
-    )?;
-    surface.flush();
+    FLIPPED_SURFACE_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let recreate = match &*cache {
+            Some((w, h, _)) => *w != surface_w || *h != surface_h,
+            None => true,
+        };
+        if recreate {
+            let surface = ImageSurface::create(Format::ARgb32, surface_w, surface_h)
+                .map_err(|e| format!("could not create flipped SVG surface: {e:?}"))?;
+            *cache = Some((surface_w, surface_h, surface));
+        }
 
-    let _ = cr.save();
-    cr.translate(x.round() + surface_w as f64, y.round());
-    cr.scale(-1.0, 1.0);
-    let result = cr
-        .set_source_surface(&surface, 0.0, 0.0)
-        .map_err(|e| format!("could not set flipped SVG surface: {e:?}"))
-        .and_then(|_| {
-            cr.paint()
-                .map_err(|e| format!("could not paint flipped SVG surface: {e:?}"))
-        });
-    let _ = cr.restore();
-    result
+        let (_, _, surface) = cache.as_ref().unwrap();
+        let surface_cr = Context::new(surface)
+            .map_err(|e| format!("could not create flipped SVG context: {e:?}"))?;
+
+        surface_cr.set_operator(cairo::Operator::Source);
+        surface_cr.set_source_rgba(0.0, 0.0, 0.0, 0.0);
+        let _ = surface_cr.paint();
+        surface_cr.set_operator(cairo::Operator::Over);
+        render_svg_document(
+            &surface_cr,
+            handle,
+            0.0,
+            0.0,
+            surface_w as f64,
+            surface_h as f64,
+        )?;
+        surface.flush();
+
+        let _ = cr.save();
+        cr.translate(x.round() + surface_w as f64, y.round());
+        cr.scale(-1.0, 1.0);
+        let result = cr
+            .set_source_surface(surface, 0.0, 0.0)
+            .map_err(|e| format!("could not set flipped SVG surface: {e:?}"))
+            .and_then(|_| {
+                cr.paint()
+                    .map_err(|e| format!("could not paint flipped SVG surface: {e:?}"))
+            });
+        let _ = cr.restore();
+        result
+    })
 }
 
 fn intrinsic_viewbox(raw: *mut RsvgHandle) -> RsvgRectangle {

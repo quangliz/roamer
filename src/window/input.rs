@@ -22,6 +22,23 @@ unsafe extern "C" {
     );
 }
 
+#[derive(Clone, PartialEq)]
+struct InputShapeState {
+    x0: i32,
+    y0: i32,
+    tick: i32,
+    state_timer: i32,
+    state: crate::state::RoamerState,
+    emote_slug: String,
+    speech_active: bool,
+    speech_close: (i32, i32, i32, i32),
+    speech_continue: (i32, i32, i32, i32),
+}
+
+thread_local! {
+    static LAST_INPUT_SHAPE: std::cell::RefCell<Option<InputShapeState>> = std::cell::RefCell::new(None);
+}
+
 /// Updates the X11 input shape to match the sprite and active bubble controls.
 ///
 /// # Safety
@@ -36,6 +53,44 @@ pub unsafe fn update_input_shape(
     speech: &SpeechLayout,
     surface: &cairo::ImageSurface,
 ) {
+    let x0 = r.x.round().max(0.0) as i32;
+    let y0 = (r.y + r.jump_y).round().max(0.0) as i32;
+    let current_state = InputShapeState {
+        x0,
+        y0,
+        tick: r.tick,
+        state_timer: r.state_timer,
+        state: r.state,
+        emote_slug: r.emote_slug.clone(),
+        speech_active: speech.active,
+        speech_close: (
+            speech.close_x.round() as i32,
+            speech.close_y.round() as i32,
+            speech.close_w.round() as i32,
+            speech.close_h.round() as i32,
+        ),
+        speech_continue: (
+            speech.continue_x.round() as i32,
+            speech.continue_y.round() as i32,
+            speech.continue_w.round() as i32,
+            speech.continue_h.round() as i32,
+        ),
+    };
+
+    let should_update = LAST_INPUT_SHAPE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if Some(&current_state) == cache.as_ref() {
+            false
+        } else {
+            *cache = Some(current_state);
+            true
+        }
+    });
+
+    if !should_update {
+        return;
+    }
+
     let mut rects = mascot_alpha_rects(surface, r);
 
     if speech.active {

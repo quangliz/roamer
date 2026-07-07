@@ -104,7 +104,7 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
-if [ -n "${ROAMER_INPUT_BACKEND:-}" ]; then
+if [ "$BACKEND" = "auto" ] && [ -n "${ROAMER_INPUT_BACKEND:-}" ]; then
     BACKEND="$ROAMER_INPUT_BACKEND"
 fi
 
@@ -142,7 +142,7 @@ PY
 
 run_agent_action() {
     resolve_agent_script
-    OUTPUT=$($PYTHON "$AGENT_SCRIPT" "$@")
+    OUTPUT=$("$PYTHON" "$AGENT_SCRIPT" "$@")
     status=$?
     if [ -n "$OUTPUT" ]; then
         printf '%s\n' "$OUTPUT"
@@ -426,8 +426,8 @@ if [ -n "$QUERY" ]; then
     resolve_agent_script
 
     if [ -n "$MODE" ]; then
-        $PYTHON "$AGENT_SCRIPT" --query "$QUERY" --mode "$MODE"
+        "$PYTHON" "$AGENT_SCRIPT" --query "$QUERY" --mode "$MODE"
     else
-        $PYTHON "$AGENT_SCRIPT" --query "$QUERY"
+        "$PYTHON" "$AGENT_SCRIPT" --query "$QUERY"
     fi
 fi

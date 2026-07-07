@@ -49,6 +49,7 @@ install: $(BIN)
 	install -m755 $(BIN) $(INSTALL_DIR)/bin/$(BIN)
 	install -m755 roamer-ask $(INSTALL_DIR)/bin/roamer-ask
 	cp -r agent $(INSTALL_DIR)/
+	find $(INSTALL_DIR)/agent -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
 	mkdir -p $(INSTALL_DIR)/assets
 	cp -r assets/pets $(INSTALL_DIR)/assets/
 	mkdir -p $(HOME)/.local/bin

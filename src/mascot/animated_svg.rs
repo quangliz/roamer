@@ -21,6 +21,7 @@ struct SvgNode {
     attrs: Vec<(String, String)>,
     children: Vec<SvgNode>,
     text: String,
+    bbox: Option<BBox>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -91,7 +92,7 @@ struct BBox {
     y1: f64,
 }
 
-pub(crate) fn animated_svg_frame_source(path: &Path, phase: usize) -> Option<(usize, String)> {
+pub(crate) fn animated_svg_frame_count(path: &Path) -> Option<usize> {
     ANIMATED_SVG_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if !cache.contains_key(path) {
@@ -102,15 +103,104 @@ pub(crate) fn animated_svg_frame_source(path: &Path, phase: usize) -> Option<(us
         }
 
         let asset = cache.get(path)?.as_ref()?;
-        Some((asset.frame_count(), asset.materialize_frame(phase)))
+        Some(asset.frame_count())
     })
+}
+
+pub(crate) fn animated_svg_frame_source(path: &Path, phase: usize) -> Option<String> {
+    ANIMATED_SVG_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if !cache.contains_key(path) {
+            let asset = std::fs::read_to_string(path)
+                .ok()
+                .and_then(|source| AnimatedSvg::parse(&source).ok());
+            cache.insert(path.to_path_buf(), asset);
+        }
+
+        let asset = cache.get(path)?.as_ref()?;
+        Some(asset.materialize_frame(phase))
+    })
+}
+
+fn compute_static_bbox(
+    node: &mut SvgNode,
+    defs: &HashMap<String, SvgNode>,
+    resolved_defs: &mut HashMap<String, BBox>,
+) -> Option<BBox> {
+    if let Some(bbox) = node.bbox {
+        return Some(bbox);
+    }
+    let tag = strip_ns(&node.tag);
+    let bbox = match tag {
+        "rect" => {
+            let x = node.attr("x").and_then(parse_float).unwrap_or(0.0);
+            let y = node.attr("y").and_then(parse_float).unwrap_or(0.0);
+            let width = node.attr("width").and_then(parse_float).unwrap_or(0.0);
+            let height = node.attr("height").and_then(parse_float).unwrap_or(0.0);
+            Some(BBox {
+                x0: x,
+                y0: y,
+                x1: x + width,
+                y1: y + height,
+            })
+        }
+        "path" => node.attr("d").and_then(path_bbox),
+        "use" => {
+            let href = use_href(node)?;
+            let ref_id = href.trim_start_matches('#');
+            let ref_bbox = if let Some(resolved) = resolved_defs.get(ref_id) {
+                Some(*resolved)
+            } else if let Some(referenced) = defs.get(ref_id) {
+                let mut ref_node = referenced.clone();
+                let bbox = compute_static_bbox(&mut ref_node, defs, resolved_defs);
+                if let Some(b) = bbox {
+                    resolved_defs.insert(ref_id.to_string(), b);
+                }
+                bbox
+            } else {
+                None
+            }?;
+            let x = node.attr("x").and_then(parse_float).unwrap_or(0.0);
+            let y = node.attr("y").and_then(parse_float).unwrap_or(0.0);
+            Some(BBox {
+                x0: ref_bbox.x0 + x,
+                y0: ref_bbox.y0 + y,
+                x1: ref_bbox.x1 + x,
+                y1: ref_bbox.y1 + y,
+            })
+        }
+        _ => {
+            let mut union_box = None;
+            for child in &mut node.children {
+                if let Some(child_bbox) = compute_static_bbox(child, defs, resolved_defs) {
+                    union_box = Some(match union_box {
+                        Some(existing) => union_bbox(existing, child_bbox),
+                        None => child_bbox,
+                    });
+                }
+            }
+            union_box
+        }
+    };
+    node.bbox = bbox;
+    bbox
 }
 
 impl AnimatedSvg {
     fn parse(source: &str) -> Result<Self, String> {
-        let root = parse_xml(source).ok_or_else(|| "could not parse SVG XML".to_string())?;
+        let mut root = parse_xml(source).ok_or_else(|| "could not parse SVG XML".to_string())?;
         let mut defs = HashMap::new();
         collect_defs(&root, &mut defs);
+
+        let mut resolved_defs = HashMap::new();
+        let mut resolved_defs_nodes = defs.clone();
+        for (id, node) in resolved_defs_nodes.iter_mut() {
+            if let Some(bbox) = compute_static_bbox(node, &defs, &mut resolved_defs) {
+                resolved_defs.insert(id.clone(), bbox);
+            }
+        }
+        defs = resolved_defs_nodes;
+        compute_static_bbox(&mut root, &defs, &mut resolved_defs);
 
         let mut style = String::new();
         collect_style_text(&root, &mut style);
@@ -327,45 +417,7 @@ impl AnimatedSvg {
     }
 
     fn bbox_for(&self, node: &SvgNode) -> Option<BBox> {
-        let tag = strip_ns(&node.tag);
-        match tag {
-            "rect" => {
-                let x = node.attr("x").and_then(parse_float).unwrap_or(0.0);
-                let y = node.attr("y").and_then(parse_float).unwrap_or(0.0);
-                let width = node.attr("width").and_then(parse_float).unwrap_or(0.0);
-                let height = node.attr("height").and_then(parse_float).unwrap_or(0.0);
-                Some(BBox {
-                    x0: x,
-                    y0: y,
-                    x1: x + width,
-                    y1: y + height,
-                })
-            }
-            "path" => node.attr("d").and_then(path_bbox),
-            "use" => {
-                let href = use_href(node)?;
-                let mut bbox = self.bbox_for(self.defs.get(href.trim_start_matches('#'))?)?;
-                let x = node.attr("x").and_then(parse_float).unwrap_or(0.0);
-                let y = node.attr("y").and_then(parse_float).unwrap_or(0.0);
-                bbox.x0 += x;
-                bbox.x1 += x;
-                bbox.y0 += y;
-                bbox.y1 += y;
-                Some(bbox)
-            }
-            _ => {
-                let mut bbox = None;
-                for child in &node.children {
-                    if let Some(child_bbox) = self.bbox_for(child) {
-                        bbox = Some(match bbox {
-                            Some(existing) => union_bbox(existing, child_bbox),
-                            None => child_bbox,
-                        });
-                    }
-                }
-                bbox
-            }
-        }
+        node.bbox
     }
 }
 
@@ -421,6 +473,7 @@ fn parse_xml(source: &str) -> Option<SvgNode> {
             attrs: parse_attrs(attr_text),
             children: Vec::new(),
             text: String::new(),
+            bbox: None,
         };
 
         if self_closing {
