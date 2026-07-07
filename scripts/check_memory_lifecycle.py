@@ -7,6 +7,11 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT_DIR)
 sys.path.insert(0, os.path.join(ROOT_DIR, "agent"))
 
+import sqlite3
+if not hasattr(sqlite3.Connection, "enable_load_extension"):
+    print("memory lifecycle checks skipped: sqlite3 does not support enable_load_extension")
+    raise SystemExit(0)
+
 try:
     import memory
 except ModuleNotFoundError as e:
