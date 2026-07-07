@@ -5,6 +5,7 @@ CONFIG_DIR = os.path.expanduser("~/.roamer")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 SOCKET_PATH = os.path.join(CONFIG_DIR, "roamer.sock")
 DB_PATH = os.path.join(CONFIG_DIR, "roamer_memory.db")
+HISTORY_PATH = os.path.join(CONFIG_DIR, "history.json")
 
 DEFAULT_CONFIG = {
     "model": "gpt-4o-mini",

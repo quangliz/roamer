@@ -80,8 +80,18 @@ def save_context_state(state):
     os.makedirs(os.path.dirname(WORKING_NOTES_PATH), exist_ok=True)
     state = dict(state)
     state["updated_at"] = _now()
-    with open(WORKING_NOTES_PATH, "w", encoding="utf-8") as f:
-        json.dump(state, f, indent=2, ensure_ascii=False)
+    tmp_path = WORKING_NOTES_PATH + ".tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_path, WORKING_NOTES_PATH)
+    except Exception:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+        raise
 
 
 def add_working_note(note, source="agent", max_notes=DEFAULT_MAX_WORKING_NOTES):
@@ -366,12 +376,33 @@ def write_work_brief_proposal_files(markdown_path, json_path, source_text, curre
         parent = os.path.dirname(target)
         if parent:
             os.makedirs(parent, exist_ok=True)
-    with open(markdown_target, "w", encoding="utf-8") as f:
-        f.write(markdown)
-        f.write("\n")
-    with open(json_target, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    tmp_markdown = markdown_target + ".tmp"
+    tmp_json = json_target + ".tmp"
+    try:
+        with open(tmp_markdown, "w", encoding="utf-8") as f:
+            f.write(markdown)
+            f.write("\n")
+        os.replace(tmp_markdown, markdown_target)
+    except Exception:
+        if os.path.exists(tmp_markdown):
+            try:
+                os.remove(tmp_markdown)
+            except Exception:
+                pass
+        raise
+
+    try:
+        with open(tmp_json, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        os.replace(tmp_json, json_target)
+    except Exception:
+        if os.path.exists(tmp_json):
+            try:
+                os.remove(tmp_json)
+            except Exception:
+                pass
+        raise
     return {
         "written": True,
         "markdown_path": markdown_target,

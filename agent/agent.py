@@ -11,7 +11,7 @@ import unicodedata
 import atexit
 from typing import Annotated, TypedDict
 
-from config import load_config, get_api_key, SOCKET_PATH
+from config import load_config, get_api_key, SOCKET_PATH, HISTORY_PATH
 from harness import (
     HarnessSettings,
     RunTracer,
@@ -72,21 +72,35 @@ from status_report import (
     format_workspace_diff_report,
 )
 import socket
+from display import (
+    content_to_text,
+    strip_inline_markdown,
+    display_width,
+    fit_display_width,
+    pad_display_width,
+    is_markdown_table_separator,
+    parse_markdown_table_row,
+    format_markdown_table,
+    markdown_to_display_text,
+)
+from connection import (
+    send_roamer_lines,
+    send_roamer_state,
+    send_roamer_text,
+    send_roamer_text_and_state,
+    maybe_send_approval_bubble,
+    _close_roamer_socket,
+)
+from history import (
+    load_history,
+    save_history,
+    load_history_records,
+    format_history_records_for_proposal,
+    compact_history,
+    format_compact_history_report,
+)
 
-_roamer_socket: socket.socket | None = None
 
-
-def _close_roamer_socket():
-    global _roamer_socket
-    if _roamer_socket is not None:
-        try:
-            _roamer_socket.close()
-        except OSError:
-            pass
-        _roamer_socket = None
-
-
-atexit.register(_close_roamer_socket)
 
 
 def load_memory_runtime():
@@ -148,110 +162,8 @@ def load_agent_runtime():
         **load_memory_runtime(),
     }
 
-# Send state signals to the native roamer Unix socket. Keep one connection open so
-# rapid STATE/TEXT updates preserve order during streaming.
-def send_roamer_lines(lines: list[str]):
-    global _roamer_socket
-    payload = "".join(f"{line}\n" for line in lines).encode("utf-8")
-    for _ in range(2):
-        try:
-            if _roamer_socket is None:
-                _roamer_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                _roamer_socket.connect(SOCKET_PATH)
-            _roamer_socket.sendall(payload)
-            return
-        except OSError:
-            _close_roamer_socket()
-    pass
 
-def send_roamer_state(state: str):
-    send_roamer_lines([f"STATE {state}"])
 
-def send_roamer_text(text: str):
-    hex_text = text.encode("utf-8").hex()
-    send_roamer_lines([f"TEXT {hex_text}"])
-
-def send_roamer_text_and_state(text: str, state: str):
-    hex_text = text.encode("utf-8").hex()
-    send_roamer_lines([f"TEXT {hex_text}", f"STATE {state}"])
-
-def maybe_send_approval_bubble(decision, status: str, source: str = "", settings=None, tracer=None):
-    if not getattr(settings, "approval_bubble_updates", True):
-        return
-    if not getattr(decision, "requires_approval", False):
-        return
-    text = format_tool_approval_bubble(decision, status, source=source)
-    display_text = markdown_to_display_text(text)
-    send_roamer_text_and_state(display_text, "looping")
-    if tracer is not None:
-        tracer.emit(
-            "approval_bubble_update",
-            name=decision.tool_name,
-            status=status,
-            source=source,
-            chars=len(display_text),
-        )
-
-HISTORY_PATH = os.path.expanduser("~/.roamer/history.json")
-
-def load_history(max_messages: int = 16, human_message_cls=None, ai_message_cls=None) -> list:
-    if human_message_cls is None or ai_message_cls is None:
-        runtime = load_agent_runtime()
-        human_message_cls = runtime["HumanMessage"]
-        ai_message_cls = runtime["AIMessage"]
-    if os.path.exists(HISTORY_PATH):
-        try:
-            with open(HISTORY_PATH, "r") as f:
-                data = json.load(f)
-                messages = []
-                for msg in data:
-                    role = msg.get("role")
-                    content = msg.get("content")
-                    if role == "human":
-                        text = content_to_text(content).strip()
-                        if text:
-                            messages.append(human_message_cls(content=text))
-                    elif role == "ai":
-                        text = content_to_text(content).strip()
-                        if text and not msg.get("tool_calls"):
-                            messages.append(ai_message_cls(content=text))
-                return messages[-max_messages:]
-        except Exception:
-            pass
-    return []
-
-def save_history(
-    messages: list,
-    max_messages: int = 16,
-    summary_max_entries: int = 12,
-    human_message_cls=None,
-    ai_message_cls=None,
-):
-    if human_message_cls is None or ai_message_cls is None:
-        runtime = load_agent_runtime()
-        human_message_cls = runtime["HumanMessage"]
-        ai_message_cls = runtime["AIMessage"]
-    # Persist only user/assistant text. Tool-call protocol messages are valid
-    # only inside one model turn and become invalid if replayed after truncation.
-    data = []
-    for msg in messages:
-        if isinstance(msg, human_message_cls):
-            text = content_to_text(msg.content).strip()
-            if text:
-                data.append({"role": "human", "content": text})
-        elif isinstance(msg, ai_message_cls):
-            text = content_to_text(msg.content).strip()
-            if text and not getattr(msg, "tool_calls", None):
-                data.append({"role": "ai", "content": text})
-    if len(data) > max_messages:
-        append_history_summary(data[:-max_messages], max_entries=summary_max_entries)
-        data = data[-max_messages:]
-    try:
-        os.makedirs(os.path.dirname(HISTORY_PATH), exist_ok=True)
-        with open(HISTORY_PATH, "w") as f:
-            json.dump(data, f, indent=2)
-    except Exception:
-        pass
 
 def config_int(config: dict, key: str, default: int) -> int:
     try:
@@ -275,104 +187,8 @@ def config_bool(config: dict, key: str, default: bool) -> bool:
         return value.strip().lower() in ("1", "true", "yes", "on")
     return bool(value)
 
-def content_to_text(content) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts = []
-        for item in content:
-            if isinstance(item, dict) and "text" in item:
-                parts.append(str(item["text"]))
-            else:
-                parts.append(str(item))
-        return "".join(parts)
-    return "" if content is None else str(content)
 
 
-def load_history_records(max_records: int = 8) -> list[dict]:
-    if not os.path.exists(HISTORY_PATH):
-        return []
-    try:
-        with open(HISTORY_PATH, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return []
-    if not isinstance(data, list):
-        return []
-    records = []
-    for item in data[-max(1, int(max_records)) :]:
-        if not isinstance(item, dict):
-            continue
-        role = str(item.get("role", "message"))
-        text = content_to_text(item.get("content", "")).strip()
-        if text:
-            records.append({"role": role, "content": text})
-    return records
-
-
-def format_history_records_for_proposal(records: list[dict]) -> str:
-    return "\n".join(f"{item.get('role', 'message')}: {item.get('content', '')}" for item in records)
-
-
-def compact_history(keep_messages: int = 4, summary_max_entries: int = 12) -> dict:
-    keep_messages = max(0, int(keep_messages))
-    summary_max_entries = max(1, int(summary_max_entries))
-    if not os.path.exists(HISTORY_PATH):
-        return {
-            "history_path": HISTORY_PATH,
-            "before": 0,
-            "after": 0,
-            "compacted": 0,
-            "summary_entries": 0,
-        }
-    try:
-        with open(HISTORY_PATH, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception as e:
-        raise ValueError(f"could not read history: {e}") from e
-    if not isinstance(data, list):
-        raise ValueError("history file must contain a JSON list")
-
-    before = len(data)
-    split_at = max(0, before - keep_messages)
-    compacted = data[:split_at]
-    retained = data[split_at:]
-    records = []
-    for item in compacted:
-        if not isinstance(item, dict):
-            continue
-        role = str(item.get("role") or "message")
-        text = content_to_text(item.get("content", "")).strip()
-        if text:
-            records.append({"role": role, "content": text})
-
-    summary_entries = append_history_summary(records, max_entries=summary_max_entries)
-    os.makedirs(os.path.dirname(HISTORY_PATH), exist_ok=True)
-    with open(HISTORY_PATH, "w", encoding="utf-8") as f:
-        json.dump(retained, f, indent=2, ensure_ascii=False)
-    return {
-        "history_path": HISTORY_PATH,
-        "before": before,
-        "after": len(retained),
-        "compacted": len(compacted),
-        "summary_entries": summary_entries,
-    }
-
-
-def format_compact_history_report(result: dict) -> str:
-    lines = [
-        "# Roamer Context Compact",
-        "",
-        f"- History path: {result.get('history_path', HISTORY_PATH)}",
-        f"- Messages before: {result.get('before', 0)}",
-        f"- Messages retained: {result.get('after', 0)}",
-        f"- Messages compacted: {result.get('compacted', 0)}",
-        f"- Summary entries added: {result.get('summary_entries', 0)}",
-        "",
-        "Older message snippets now live in the compacted conversation summary inside working_notes.json.",
-        "This command is local and does not call the model.",
-    ]
-    return "\n".join(lines)
 
 
 def maybe_write_turn_work_brief_proposal(config: dict, query: str, final_response: str, tracer=None) -> str:
@@ -412,152 +228,6 @@ def maybe_write_turn_work_brief_proposal(config: dict, query: str, final_respons
         )
     return result["markdown_path"]
 
-def strip_inline_markdown(text: str) -> str:
-    text = re.sub(r"`([^`]+)`", r"\1", text)
-    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
-    text = re.sub(r"__([^_]+)__", r"\1", text)
-    text = re.sub(r"~~([^~]+)~~", r"\1", text)
-    text = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", text)
-    text = re.sub(r"(?<!_)_([^_\n]+)_(?!_)", r"\1", text)
-    return text
-
-def display_width(text: str) -> int:
-    width = 0
-    for ch in text:
-        if unicodedata.combining(ch):
-            continue
-        width += 2 if unicodedata.east_asian_width(ch) in ("F", "W") else 1
-    return width
-
-def fit_display_width(text: str, width: int) -> str:
-    if display_width(text) <= width:
-        return text
-    if width <= 1:
-        return text[:width]
-    out = []
-    used = 0
-    for ch in text:
-        char_w = 2 if ord(ch) >= 0x1100 else 1
-        if used + char_w > width - 1:
-            break
-        out.append(ch)
-        used += char_w
-    return "".join(out) + "…"
-
-def pad_display_width(text: str, width: int) -> str:
-    return text + (" " * max(0, width - display_width(text)))
-
-def is_markdown_table_separator(line: str) -> bool:
-    stripped = line.strip()
-    return bool(re.match(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$", stripped))
-
-def parse_markdown_table_row(line: str):
-    stripped = line.strip()
-    if "|" not in stripped:
-        return None
-    if stripped.startswith("|"):
-        stripped = stripped[1:]
-    if stripped.endswith("|"):
-        stripped = stripped[:-1]
-    cells = [strip_inline_markdown(cell.strip()) for cell in stripped.split("|")]
-    if len(cells) < 2:
-        return None
-    return cells
-
-def format_markdown_table(rows: list[list[str]]) -> list[str]:
-    if not rows:
-        return []
-    col_count = max(len(row) for row in rows)
-    normalized = [row + [""] * (col_count - len(row)) for row in rows]
-    max_total_width = 88
-    min_col_width = 8
-    widths = []
-    for idx in range(col_count):
-        widths.append(max(min_col_width, max(display_width(row[idx]) for row in normalized)))
-
-    available = max_total_width - ((3 * col_count) + 1)
-    if available < col_count * min_col_width:
-        available = col_count * min_col_width
-    while sum(widths) > available:
-        largest = max(range(col_count), key=lambda i: widths[i])
-        if widths[largest] <= min_col_width:
-            break
-        widths[largest] -= 1
-
-    def border(left: str, middle: str, right: str) -> str:
-        return left + middle.join("─" * (width + 2) for width in widths) + right
-
-    def row_line(row: list[str]) -> str:
-        cells = []
-        for idx in range(col_count):
-            cell = fit_display_width(row[idx].strip(), widths[idx])
-            cells.append(" " + pad_display_width(cell, widths[idx]) + " ")
-        return "│" + "│".join(cells) + "│"
-
-    formatted = [border("┌", "┬", "┐")]
-    for row in normalized:
-        formatted.append(row_line(row))
-        if row is normalized[0] and len(normalized) > 1:
-            formatted.append(border("├", "┼", "┤"))
-    formatted.append(border("└", "┴", "┘"))
-    return formatted
-
-def markdown_to_display_text(text: str) -> str:
-    """Convert common Markdown into readable plain text for the tiny bubble UI."""
-    text = content_to_text(text)
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
-
-    # Code fences keep their contents but drop Markdown fence syntax.
-    text = re.sub(r"```[^\n`]*\n?", "", text)
-    text = text.replace("```", "")
-
-    # Links/images: keep visible text, include URL only when it adds information.
-    text = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", r"\1", text)
-
-    def replace_link(match):
-        label = match.group(1).strip()
-        url = match.group(2).strip()
-        return label if not url or label == url else f"{label} ({url})"
-
-    text = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", replace_link, text)
-
-    text = strip_inline_markdown(text)
-
-    lines = []
-    raw_lines = text.split("\n")
-    idx = 0
-    while idx < len(raw_lines):
-        table_rows = []
-        start_idx = idx
-        while idx < len(raw_lines):
-            raw_table_line = raw_lines[idx]
-            if is_markdown_table_separator(raw_table_line):
-                idx += 1
-                continue
-            row = parse_markdown_table_row(raw_table_line)
-            if row is None:
-                break
-            table_rows.append(row)
-            idx += 1
-
-        if table_rows and idx > start_idx:
-            lines.extend(format_markdown_table(table_rows))
-            continue
-
-        raw_line = raw_lines[idx]
-        idx += 1
-        line = raw_line.rstrip()
-        if re.match(r"^\s{0,3}([-*_])(\s*\1){2,}\s*$", line):
-            continue
-        line = re.sub(r"^\s{0,3}#{1,6}\s+", "", line)
-        line = re.sub(r"^\s{0,3}>\s?", "", line)
-        line = re.sub(r"^(\s*)[-*+]\s+\[[ xX]\]\s+", r"\1- ", line)
-        line = re.sub(r"^(\s*)[-*+]\s+", r"\1- ", line)
-        lines.append(line)
-
-    text = "\n".join(lines)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
 
 def run_agent(query: str, run_mode: str | None = None):
     try:

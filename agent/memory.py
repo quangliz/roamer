@@ -28,9 +28,17 @@ MEMORY_SALIENCE_PATTERNS = [
 def get_connection():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     db = sqlite3.connect(DB_PATH)
-    db.enable_load_extension(True)
-    sqlite_vec.load(db)
-    db.enable_load_extension(False)
+    try:
+        db.enable_load_extension(True)
+        sqlite_vec.load(db)
+        db.enable_load_extension(False)
+    except Exception as e:
+        db.close()
+        raise RuntimeError(
+            "Failed to load the sqlite-vec extension. "
+            "Please make sure sqlite-vec is installed correctly in your virtual environment. "
+            f"Original error: {e}"
+        ) from e
     return db
 
 def init_db():

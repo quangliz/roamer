@@ -49,9 +49,15 @@ def run_command(command: str) -> str:
 
 @tool
 def read_file(path: str) -> str:
-    """Read the contents of a file on the local filesystem."""
+    """Read the contents of a file on the local filesystem. Truncates if size exceeds 1MB."""
     try:
         expanded_path = os.path.expanduser(path)
+        stat = os.stat(expanded_path)
+        limit = 1024 * 1024  # 1 MB
+        if stat.st_size > limit:
+            with open(expanded_path, 'r', errors='replace') as f:
+                content = f.read(limit)
+                return content + f"\n\n[Warning: File truncated after {limit} bytes (1MB limit)]"
         with open(expanded_path, 'r', errors='replace') as f:
             return f.read()
     except Exception as e:
@@ -112,41 +118,49 @@ def open_app(app_name: str) -> str:
 def get_clipboard() -> str:
     """Get the current contents of the X11 system clipboard."""
     try:
-        res = subprocess.run(["xclip", "-selection", "clipboard", "-o"], capture_output=True, text=True)
+        res = subprocess.run(["xclip", "-selection", "clipboard", "-o"], capture_output=True, text=True, timeout=5)
         if res.returncode == 0:
             return res.stdout
-    except FileNotFoundError:
+    except (FileNotFoundError, subprocess.TimeoutExpired):
         try:
-            res = subprocess.run(["xsel", "-b", "-o"], capture_output=True, text=True)
+            res = subprocess.run(["xsel", "-b", "-o"], capture_output=True, text=True, timeout=5)
             if res.returncode == 0:
                 return res.stdout
-        except FileNotFoundError:
+        except (FileNotFoundError, subprocess.TimeoutExpired):
             pass
-    return "Error: xclip or xsel not installed. Unable to read clipboard."
+    return "Error: xclip or xsel not installed or timed out. Unable to read clipboard."
 
 @tool
 def set_clipboard(text: str) -> str:
     """Set the system clipboard content."""
     try:
         p = subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE)
-        p.communicate(input=text.encode('utf-8'))
-        if p.returncode == 0:
-            return "Successfully set clipboard content."
+        try:
+            p.communicate(input=text.encode('utf-8'), timeout=5)
+            if p.returncode == 0:
+                return "Successfully set clipboard content."
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
     except FileNotFoundError:
         try:
             p = subprocess.Popen(["xsel", "-b", "-i"], stdin=subprocess.PIPE)
-            p.communicate(input=text.encode('utf-8'))
-            if p.returncode == 0:
-                return "Successfully set clipboard content."
+            try:
+                p.communicate(input=text.encode('utf-8'), timeout=5)
+                if p.returncode == 0:
+                    return "Successfully set clipboard content."
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.communicate()
         except FileNotFoundError:
             pass
-    return "Error: xclip or xsel not installed. Unable to set clipboard."
+    return "Error: xclip or xsel not installed or timed out. Unable to set clipboard."
 
 @tool
 def notify(message: str) -> str:
     """Send a desktop notification to the user."""
     try:
-        subprocess.run(["notify-send", "🐾 Clawd", message])
+        subprocess.run(["notify-send", "🐾 Clawd", message], timeout=5)
         return "Notification sent."
     except Exception as e:
         return f"Error sending notification: {e}"
@@ -440,15 +454,15 @@ def capture_and_analyze_screen(client_ref=None) -> str:
         ["import", "-window", "root", shot_path]
     ]:
         try:
-            res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
             if res.returncode == 0 and os.path.exists(shot_path):
                 screenshot_taken = True
                 break
-        except FileNotFoundError:
+        except (FileNotFoundError, subprocess.TimeoutExpired):
             continue
             
     if not screenshot_taken:
-        return "Error: gnome-screenshot, scrot, or ImageMagick's import not found."
+        return "Error: gnome-screenshot, scrot, or ImageMagick's import not found or timed out."
         
     if client_ref is None:
         return f"Screenshot saved to {shot_path}, but no vision client is configured to analyze it."
@@ -487,10 +501,12 @@ def capture_and_analyze_screen(client_ref=None) -> str:
 def get_system_info() -> str:
     """Get basic system utilization stats (memory, disk space, CPU load)."""
     try:
-        mem = subprocess.run("free -h", shell=True, capture_output=True, text=True).stdout
-        disk = subprocess.run("df -h /", shell=True, capture_output=True, text=True).stdout
-        load = subprocess.run("uptime", shell=True, capture_output=True, text=True).stdout
+        mem = subprocess.run("free -h", shell=True, capture_output=True, text=True, timeout=5).stdout
+        disk = subprocess.run("df -h /", shell=True, capture_output=True, text=True, timeout=5).stdout
+        load = subprocess.run("uptime", shell=True, capture_output=True, text=True, timeout=5).stdout
         return f"CPU & Load:\n{load.strip()}\n\nMemory Usage:\n{mem.strip()}\n\nDisk Space:\n{disk.strip()}"
+    except subprocess.TimeoutExpired:
+        return "Error: System info command timed out."
     except Exception as e:
         return f"Error fetching system info: {e}"
 
