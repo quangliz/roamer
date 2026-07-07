@@ -121,13 +121,36 @@ pub fn window_run(w: &mut X11Window, r: &mut Roamer) {
 }
 
 fn check_music_playback() -> bool {
-    let script = "playing=0; for service in $(busctl --user list 2>/dev/null | grep org.mpris.MediaPlayer2 | awk '{print $1}'); do \
-                  if busctl --user get-property \"$service\" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player PlaybackStatus 2>/dev/null | grep -q \"Playing\"; then \
-                  playing=1; break; fi; done; echo \"$playing\"";
-    if let Ok(output) = Command::new("sh").arg("-c").arg(script).output()
-        && let Ok(stdout) = std::str::from_utf8(&output.stdout)
+    if let Ok(output) = Command::new("busctl")
+        .args(["--user", "list"])
+        .output()
     {
-        return stdout.trim().starts_with('1');
+        if let Ok(stdout) = std::str::from_utf8(&output.stdout) {
+            for line in stdout.lines() {
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                if let Some(service) = parts.first() {
+                    if service.contains("org.mpris.MediaPlayer2") {
+                        if let Ok(prop_output) = Command::new("busctl")
+                            .args([
+                                "--user",
+                                "get-property",
+                                service,
+                                "/org/mpris/MediaPlayer2",
+                                "org.mpris.MediaPlayer2.Player",
+                                "PlaybackStatus",
+                            ])
+                            .output()
+                        {
+                            if let Ok(prop_stdout) = std::str::from_utf8(&prop_output.stdout) {
+                                if prop_stdout.contains("\"Playing\"") {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     false
 }
