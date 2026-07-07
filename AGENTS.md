@@ -14,8 +14,7 @@ Roamer is a Linux/X11 desktop companion. The current application is split into:
 - A shell launcher, `roamer-ask`, that opens a prompt UI and runs the Python
   agent.
 
-The Makefile builds the Rust crate with Cargo. `src_c/` and the top-level
-`roamer.c` are older C references, not the primary build source.
+The Makefile builds the Rust crate with Cargo.
 
 ## Source Boundaries
 
