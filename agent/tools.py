@@ -515,20 +515,29 @@ def web_search(query: str) -> str:
     """Search the web for information. Tries general web search, and falls back to Wikipedia search if blocked."""
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36"}
     try:
-        res = requests.get(f"https://html.duckduckgo.com/html/?q={query}", headers=headers, timeout=10)
+        res = requests.post("https://lite.duckduckgo.com/lite/", data={"q": query}, headers=headers, timeout=10)
         if res.status_code == 200:
             html = res.text
             results = []
-            snippets = re.findall(r'<a class="result__snippet"[^>]*>(.*?)</a>', html, re.DOTALL)
-            links = re.findall(r'<a class="result__url"[^>]* href="([^"]*)"', html)
-            titles = re.findall(r'<a class="result__a"[^>]*>(.*?)</a>', html, re.DOTALL)
             
-            for i in range(min(5, len(titles))):
-                title = re.sub(r'<[^>]*>', '', titles[i]).strip()
+            # DuckDuckGo Lite sometimes returns protocol-relative URLs (e.g. //duckduckgo.com/...)
+            titles_links = re.findall(r'<a rel="nofollow" href="([^"]*)" class=\'result-link\'>(.*?)</a>', html)
+            snippets = re.findall(r'<td class=\'result-snippet\'[^>]*>(.*?)</td>', html, re.DOTALL)
+
+            for i in range(min(5, len(titles_links))):
+                link = titles_links[i][0].strip()
+                title = re.sub(r'<[^>]*>', '', titles_links[i][1]).strip()
+
                 snippet = re.sub(r'<[^>]*>', '', snippets[i]).strip() if i < len(snippets) else ""
-                link = links[i].strip() if i < len(links) else ""
+
                 title = title.replace("&amp;", "&").replace("&quot;", '"').replace("&#x27;", "'")
                 snippet = snippet.replace("&amp;", "&").replace("&quot;", '"').replace("&#x27;", "'")
+
+                if link.startswith("//"):
+                    link = "https:" + link
+                elif link.startswith("/"):
+                    link = "https://lite.duckduckgo.com" + link
+
                 results.append(f"Title: {title}\nURL: {link}\nSnippet: {snippet}\n")
             
             if results:
