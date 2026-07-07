@@ -1,5 +1,5 @@
 use super::animated_svg::animated_svg_frame_source;
-use cairo::Context;
+use cairo::{Context, Format, ImageSurface};
 use libc::{c_char, c_int, c_void};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -310,12 +310,23 @@ fn render_svg_handle(
     height: f64,
     flip: bool,
 ) -> Result<(), String> {
-    let _ = cr.save();
-    cr.translate(x.round(), y.round());
     if flip {
-        cr.translate(width.round(), 0.0);
-        cr.scale(-1.0, 1.0);
+        return render_flipped_svg_handle(cr, handle, x, y, width, height);
     }
+
+    render_svg_document(cr, handle, x.round(), y.round(), width, height)
+}
+
+fn render_svg_document(
+    cr: &Context,
+    handle: &SvgHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let _ = cr.save();
+    cr.translate(x, y);
 
     let viewport = normalized_render_viewport(handle.viewbox, width, height);
     let mut error = ptr::null_mut();
@@ -328,6 +339,49 @@ fn render_svg_handle(
     } else {
         Ok(())
     }
+}
+
+fn render_flipped_svg_handle(
+    cr: &Context,
+    handle: &SvgHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let surface_w = width.round().max(1.0) as i32;
+    let surface_h = height.round().max(1.0) as i32;
+    let surface = ImageSurface::create(Format::ARgb32, surface_w, surface_h)
+        .map_err(|e| format!("could not create flipped SVG surface: {e:?}"))?;
+    let surface_cr = Context::new(&surface)
+        .map_err(|e| format!("could not create flipped SVG context: {e:?}"))?;
+
+    surface_cr.set_operator(cairo::Operator::Source);
+    surface_cr.set_source_rgba(0.0, 0.0, 0.0, 0.0);
+    let _ = surface_cr.paint();
+    surface_cr.set_operator(cairo::Operator::Over);
+    render_svg_document(
+        &surface_cr,
+        handle,
+        0.0,
+        0.0,
+        surface_w as f64,
+        surface_h as f64,
+    )?;
+    surface.flush();
+
+    let _ = cr.save();
+    cr.translate(x.round() + surface_w as f64, y.round());
+    cr.scale(-1.0, 1.0);
+    let result = cr
+        .set_source_surface(&surface, 0.0, 0.0)
+        .map_err(|e| format!("could not set flipped SVG surface: {e:?}"))
+        .and_then(|_| {
+            cr.paint()
+                .map_err(|e| format!("could not paint flipped SVG surface: {e:?}"))
+        });
+    let _ = cr.restore();
+    result
 }
 
 fn intrinsic_viewbox(raw: *mut RsvgHandle) -> RsvgRectangle {
@@ -500,6 +554,24 @@ mod tests {
     }
 
     #[test]
+    fn flipped_sleeping_asset_keeps_animated_particles_visible() {
+        let rendered = render_pet_asset_at_phase_flipped("sleeping", 12, true);
+        assert!(
+            max_alpha_in_rect(&rendered, 120 * 4, 0, 40, 120, 40) > 0,
+            "expected flipped sleeping particles to remain visible"
+        );
+    }
+
+    #[test]
+    fn flipped_music_overlay_keeps_notes_visible() {
+        let rendered = render_pet_asset_at_phase_flipped("music-overlay", 6, true);
+        assert!(
+            max_alpha_in_rect(&rendered, 120 * 4, 0, 40, 120, 35) > 0,
+            "expected flipped music notes to remain visible"
+        );
+    }
+
+    #[test]
     fn rendered_thinking_frames_are_visibly_different() {
         let first = render_thinking_frame(0);
         let later = render_thinking_frame(20);
@@ -608,11 +680,15 @@ mod tests {
     }
 
     fn render_pet_asset_at_phase(slug: &str, phase: usize) -> Vec<u8> {
+        render_pet_asset_at_phase_flipped(slug, phase, false)
+    }
+
+    fn render_pet_asset_at_phase_flipped(slug: &str, phase: usize, flip: bool) -> Vec<u8> {
         let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 120, 120).unwrap();
         {
             let cr = cairo::Context::new(&surface).unwrap();
             assert!(draw_pet_asset_at_phase(
-                &cr, slug, phase, 0.0, 0.0, 120.0, 120.0, false
+                &cr, slug, phase, 0.0, 0.0, 120.0, 120.0, flip
             ));
         }
         surface.data().unwrap().to_vec()

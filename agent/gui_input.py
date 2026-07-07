@@ -12,10 +12,15 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
 )
 from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QFont
+from PyQt5.QtGui import QColor, QFont, QPalette
 
 
 MONO_FONT = "PxPlus IBM VGA8, Terminus, IBM Plex Mono, DejaVu Sans Mono, monospace"
+UI_BG = "rgba(0, 0, 0, 230)"
+UI_BG_SOLID = "#000000"
+ROAMER_COLOR = "#de886d"
+UI_TEXT = "#de886d"
+UI_TEXT_MUTED = "rgba(222, 136, 109, 125)"
 
 
 class ChatInputDialog(QDialog):
@@ -39,16 +44,16 @@ class ChatInputDialog(QDialog):
         container.setObjectName("Container")
         container.setStyleSheet("""
             QWidget#Container {
-                background-color: rgba(4, 7, 7, 242);
-                border: 1px solid #8affba;
-                border-radius: 0px;
+                background-color: %s;
+                border: 1px solid %s;
+                border-radius: 8px;
             }
             QLabel {
-                color: #d6ffdf;
+                color: %s;
                 font-family: %s;
             }
             QLabel#Prompt {
-                color: #42d1ff;
+                color: %s;
                 font-size: 14px;
                 font-weight: bold;
             }
@@ -56,61 +61,93 @@ class ChatInputDialog(QDialog):
                 background-color: transparent;
                 border: 0px;
                 border-radius: 0px;
-                color: #d6ffdf;
+                color: %s;
                 padding: 5px 2px;
                 font-family: %s;
                 font-size: 14px;
-                selection-background-color: #8affba;
-                selection-color: #020504;
+                selection-background-color: %s;
+                selection-color: %s;
             }
             QLineEdit:focus {
                 border: 0px;
                 background-color: transparent;
             }
             QComboBox {
-                background-color: #09100f;
-                border: 1px solid #0f5c47;
-                border-radius: 0px;
-                color: #d6ffdf;
+                background-color: %s;
+                border: 1px solid %s;
+                border-radius: 5px;
+                color: %s;
                 padding: 4px 8px;
                 font-family: %s;
                 font-size: 11px;
             }
             QComboBox::drop-down {
-                border-left: 1px solid #0f5c47;
+                border-left: 1px solid %s;
                 width: 18px;
             }
             QComboBox QAbstractItemView {
-                background-color: #050807;
-                color: #d6ffdf;
-                border: 1px solid #8affba;
-                selection-background-color: #0f5c47;
+                background-color: %s;
+                color: %s;
+                border: 1px solid %s;
+                selection-background-color: %s;
+                selection-color: %s;
             }
             QPushButton {
-                background-color: transparent;
-                border: 1px solid #0f5c47;
-                border-radius: 0px;
-                color: #d6ffdf;
-                min-width: 28px;
-                padding: 4px 6px;
+                background-color: %s;
+                border: 1px solid %s;
+                border-radius: 5px;
+                color: %s;
+                min-width: 18px;
+                max-width: 24px;
+                min-height: 16px;
+                max-height: 16px;
+                padding: 0px;
                 font-family: %s;
                 font-size: 10px;
                 font-weight: bold;
             }
             QPushButton#SendButton {
-                border-color: #ffbd40;
+                min-width: 24px;
+                max-width: 24px;
             }
             QPushButton#CancelButton {
-                border-color: #ff619d;
+                min-width: 18px;
+                max-width: 18px;
             }
             QPushButton:hover {
-                background-color: #10251f;
+                background-color: rgba(222, 136, 109, 34);
             }
             QPushButton:pressed {
-                background-color: #8affba;
-                color: #020504;
+                background-color: %s;
+                color: %s;
             }
-        """ % (MONO_FONT, MONO_FONT, MONO_FONT, MONO_FONT))
+        """ % (
+            UI_BG,
+            ROAMER_COLOR,
+            UI_TEXT,
+            MONO_FONT,
+            ROAMER_COLOR,
+            UI_TEXT,
+            MONO_FONT,
+            ROAMER_COLOR,
+            UI_BG_SOLID,
+            UI_BG_SOLID,
+            ROAMER_COLOR,
+            UI_TEXT,
+            MONO_FONT,
+            ROAMER_COLOR,
+            UI_BG_SOLID,
+            UI_TEXT,
+            ROAMER_COLOR,
+            ROAMER_COLOR,
+            UI_BG_SOLID,
+            UI_BG_SOLID,
+            ROAMER_COLOR,
+            UI_TEXT,
+            MONO_FONT,
+            ROAMER_COLOR,
+            UI_BG_SOLID,
+        ))
         
         container_layout = QVBoxLayout(container)
         container_layout.setContentsMargins(10, 8, 10, 8)
@@ -136,10 +173,14 @@ class ChatInputDialog(QDialog):
         self.entry = QLineEdit(container)
         self.entry.setFont(QFont("DejaVu Sans Mono", 11))
         self.entry.setPlaceholderText("ask roamer")
+        if hasattr(QPalette, "PlaceholderText"):
+            entry_palette = self.entry.palette()
+            entry_palette.setColor(QPalette.PlaceholderText, QColor(222, 136, 109, 125))
+            self.entry.setPalette(entry_palette)
         self.entry.returnPressed.connect(self.submit)
         input_row.addWidget(self.entry, 1)
         
-        self.cancel_button = QPushButton("x", container)
+        self.cancel_button = QPushButton("X", container)
         self.cancel_button.setObjectName("CancelButton")
         self.cancel_button.clicked.connect(self.reject)
         self.send_button = QPushButton(">", container)
