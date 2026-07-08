@@ -175,6 +175,8 @@ or store it in `~/.roamer/config.json`:
 {
   "openai_api_key": "...",
   "model": "gpt-4o-mini",
+  "web_search_model": "gpt-5.5",
+  "web_search_context_size": "low",
   "request_timeout_seconds": 30,
   "graph_recursion_limit": 8,
   "max_tool_rounds": 3,
@@ -250,6 +252,10 @@ Harness settings add observability and context control:
 - `history_max_messages` keeps recent conversation turns in `history.json`.
 - `history_summary_max_entries` controls how many older compacted turn snippets
   are retained in `working_notes.json`.
+- `web_search_model` controls the model used by the `web_search` tool's
+  Responses API call. `web_search_context_size` can be `low`, `medium`, or
+  `high`; higher values give the hosted search tool more result context and may
+  increase latency.
 - `tool_approval_mode` controls approval-required tools:
   - `on_request`: ask through `zenity` when available, otherwise terminal input,
     and reject if no interactive approval path exists.

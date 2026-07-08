@@ -9,6 +9,8 @@ HISTORY_PATH = os.path.join(CONFIG_DIR, "history.json")
 
 DEFAULT_CONFIG = {
     "model": "gpt-4o-mini",
+    "web_search_model": "gpt-5.5",
+    "web_search_context_size": "low",
     "openai_api_key": "",
     "max_tokens": 1000,
     "request_timeout_seconds": 30,
@@ -78,3 +80,14 @@ def load_config():
 def get_api_key(config):
     # Try environment variable first, then config
     return os.environ.get("OPENAI_API_KEY") or config.get("openai_api_key")
+
+def save_api_key(api_key):
+    config = load_config()
+    config["openai_api_key"] = api_key
+    try:
+        with open(CONFIG_PATH, "w") as f:
+            json.dump(config, f, indent=4)
+        return True
+    except Exception as e:
+        print(f"Error saving API key to config: {e}")
+        return False

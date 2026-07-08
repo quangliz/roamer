@@ -4,8 +4,9 @@ import base64
 import json
 import requests
 import re
-from langchain_core.tools import tool
-from config import load_config
+from typing import Annotated, Any
+from langchain_core.tools import InjectedToolArg, tool
+from config import load_config, get_api_key
 from context_state import (
     add_work_item,
     apply_work_brief_proposal as apply_proposal_payload,
@@ -510,52 +511,107 @@ def get_system_info() -> str:
     except Exception as e:
         return f"Error fetching system info: {e}"
 
-@tool
-def web_search(query: str) -> str:
-    """Search the web for information. Tries general web search, and falls back to Wikipedia search if blocked."""
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/110.0.0.0 Safari/537.36"}
+def _positive_float(value, default: float) -> float:
     try:
-        res = requests.get(f"https://html.duckduckgo.com/html/?q={query}", headers=headers, timeout=10)
-        if res.status_code == 200:
-            html = res.text
-            results = []
-            snippets = re.findall(r'<a class="result__snippet"[^>]*>(.*?)</a>', html, re.DOTALL)
-            links = re.findall(r'<a class="result__url"[^>]* href="([^"]*)"', html)
-            titles = re.findall(r'<a class="result__a"[^>]*>(.*?)</a>', html, re.DOTALL)
-            
-            for i in range(min(5, len(titles))):
-                title = re.sub(r'<[^>]*>', '', titles[i]).strip()
-                snippet = re.sub(r'<[^>]*>', '', snippets[i]).strip() if i < len(snippets) else ""
-                link = links[i].strip() if i < len(links) else ""
-                title = title.replace("&amp;", "&").replace("&quot;", '"').replace("&#x27;", "'")
-                snippet = snippet.replace("&amp;", "&").replace("&quot;", '"').replace("&#x27;", "'")
-                results.append(f"Title: {title}\nURL: {link}\nSnippet: {snippet}\n")
-            
-            if results:
-                return "\n".join(results)
-    except:
-        pass
+        parsed = float(value)
+        return parsed if parsed > 0 else default
+    except (TypeError, ValueError):
+        return default
 
-    # Wikipedia search fallback
+def _positive_int(value, default: int) -> int:
     try:
-        wiki_res = requests.get(
-            f"https://en.wikipedia.org/w/api.php?action=opensearch&search={query}&limit=5&format=json",
-            headers={"User-Agent": "RoamerDesktopPet/1.0"},
-            timeout=10
+        parsed = int(value)
+        return parsed if parsed > 0 else default
+    except (TypeError, ValueError):
+        return default
+
+def _web_search_client_from_config(config: dict):
+    api_key = get_api_key(config)
+    if not api_key:
+        return None
+
+    try:
+        from openai import OpenAI
+    except ModuleNotFoundError:
+        return None
+
+    return OpenAI(
+        api_key=api_key,
+        timeout=_positive_float(config.get("request_timeout_seconds"), 30.0),
+        max_retries=_positive_int(config.get("max_retries"), 1),
+    )
+
+def _response_to_dict(response) -> dict:
+    if hasattr(response, "model_dump"):
+        return response.model_dump(exclude_none=True)
+    if hasattr(response, "to_dict"):
+        return response.to_dict()
+    if isinstance(response, dict):
+        return response
+    return {}
+
+def _extract_response_citations(response) -> list[tuple[str, str]]:
+    data = _response_to_dict(response)
+    citations = []
+    seen_urls = set()
+
+    for item in data.get("output", []) or []:
+        for content in item.get("content", []) or []:
+            for annotation in content.get("annotations", []) or []:
+                citation = annotation.get("url_citation", annotation)
+                url = citation.get("url")
+                if not url or url in seen_urls:
+                    continue
+                title = citation.get("title") or url
+                citations.append((str(title), str(url)))
+                seen_urls.add(url)
+
+    return citations
+
+@tool
+def web_search(query: str, client_ref: Annotated[Any, InjectedToolArg] = None) -> str:
+    """Search the web with OpenAI's hosted web_search tool and return a sourced answer."""
+    clean_query = str(query).strip()
+    if not clean_query:
+        return "Error: search query cannot be empty."
+
+    config = load_config()
+    client = client_ref or _web_search_client_from_config(config)
+    if client is None:
+        return "Error: no OpenAI client is configured for web search."
+
+    context_size = str(config.get("web_search_context_size", "low")).strip().lower()
+    if context_size not in ("low", "medium", "high"):
+        context_size = "low"
+
+    search_tool = {
+        "type": "web_search",
+        "search_context_size": context_size,
+    }
+    model = str(config.get("web_search_model") or "gpt-5.5").strip()
+
+    try:
+        response = client.responses.create(
+            model=model,
+            tools=[search_tool],
+            tool_choice="required",
+            input=(
+                "Search the web for the user's query. Return a concise, factual "
+                "answer and include source citations or source URLs.\n\n"
+                f"Query: {clean_query}"
+            ),
         )
-        if wiki_res.status_code == 200:
-            data = wiki_res.json()
-            titles = data[1]
-            links = data[3]
-            results = []
-            for i in range(len(titles)):
-                results.append(f"Title: {titles[i]}\nURL: {links[i]}\nSnippet: Wikipedia article about {titles[i]}.\n")
-            if results:
-                return "DuckDuckGo was temporarily unavailable. Fell back to Wikipedia search results:\n\n" + "\n".join(results)
     except Exception as e:
         return f"Web search error: {e}"
 
-    return "No search results found."
+    text = str(getattr(response, "output_text", "") or "").strip()
+    citations = _extract_response_citations(response)
+    if citations:
+        source_lines = [f"- {title}: {url}" for title, url in citations]
+        sources = "Sources:\n" + "\n".join(source_lines)
+        return f"{text}\n\n{sources}" if text else sources
+
+    return text if text else "No search results found."
 
 @tool
 def read_web_page(url: str) -> str:

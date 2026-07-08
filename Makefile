@@ -45,16 +45,7 @@ smoke: all
 INSTALL_DIR ?= $(HOME)/.roamer
 
 install: $(BIN)
-	mkdir -p $(INSTALL_DIR)/bin
-	install -m755 $(BIN) $(INSTALL_DIR)/bin/$(BIN)
-	install -m755 roamer-ask $(INSTALL_DIR)/bin/roamer-ask
-	cp -r agent $(INSTALL_DIR)/
-	find $(INSTALL_DIR)/agent -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
-	mkdir -p $(INSTALL_DIR)/assets
-	cp -r assets/pets $(INSTALL_DIR)/assets/
-	mkdir -p $(HOME)/.local/bin
-	ln -sf $(INSTALL_DIR)/bin/$(BIN) $(HOME)/.local/bin/$(BIN)
-	ln -sf $(INSTALL_DIR)/bin/roamer-ask $(HOME)/.local/bin/roamer-ask
+	./install.sh
 
 uninstall:
 	rm -rf $(INSTALL_DIR)
@@ -66,3 +57,4 @@ install-deps:
 	python3 -m venv $(INSTALL_DIR)/venv
 	$(INSTALL_DIR)/venv/bin/pip install --upgrade pip
 	$(INSTALL_DIR)/venv/bin/pip install -r agent/requirements.txt
+

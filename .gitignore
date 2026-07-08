@@ -3,10 +3,12 @@ venv/
 *.o
 __pycache__/
 build/
+dist/
 roamer
 assets/pets/generated/
-
+build_venv/
+*.spec
 
 # Added by cargo
-
 /target
+

@@ -11,7 +11,7 @@ import unicodedata
 import atexit
 from typing import Annotated, TypedDict
 
-from config import load_config, get_api_key, SOCKET_PATH, HISTORY_PATH
+from config import load_config, get_api_key, save_api_key, SOCKET_PATH, HISTORY_PATH
 from harness import (
     HarnessSettings,
     RunTracer,
@@ -279,10 +279,28 @@ def run_agent(query: str, run_mode: str | None = None):
     memory_store_policy = str(config.get("memory_store_policy", "salient"))
     
     if not api_key:
-        print("Error: OpenAI API key not found. Please set OPENAI_API_KEY environment variable or save it in ~/.roamer/config.json")
-        tracer.emit("run_error", error="missing_openai_api_key")
-        send_roamer_state("idle")
-        sys.exit(1)
+        import getpass
+        print("🔑 OpenAI API key not found.")
+        try:
+            entered_key = getpass.getpass("Please enter your OpenAI API Key: ").strip()
+            if entered_key:
+                if save_api_key(entered_key):
+                    print("✅ Saved OpenAI API key to ~/.roamer/config.json")
+                    api_key = entered_key
+                    config["openai_api_key"] = entered_key
+                else:
+                    print("⚠️ Failed to save API key to config, using it for this session only.")
+                    api_key = entered_key
+            else:
+                print("Error: Empty API key provided.")
+                tracer.emit("run_error", error="missing_openai_api_key")
+                send_roamer_state("idle")
+                sys.exit(1)
+        except (KeyboardInterrupt, EOFError):
+            print("\nError: Interrupted.")
+            tracer.emit("run_error", error="missing_openai_api_key")
+            send_roamer_state("idle")
+            sys.exit(1)
         
     # Init SQLite memory database
     init_db()
@@ -511,10 +529,10 @@ def run_agent(query: str, run_mode: str | None = None):
                 )
                 continue
             
-            # Inject OpenAI client for screenshot analysis if requested
+            # Inject OpenAI client for tools that call OpenAI APIs directly.
             if tool_name == "capture_and_analyze_screen":
                 tool_args = {"client_ref": client}
-            elif tool_name == "remember_note":
+            elif tool_name in ("remember_note", "web_search"):
                 tool_args = dict(tool_args)
                 tool_args["client_ref"] = client
                 

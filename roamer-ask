@@ -40,6 +40,18 @@ else
     GUI_SCRIPT="$DIR/agent/gui_input.py"
 fi
 
+run_gui_input() {
+    if [ -f "$DIR/roamer-gui-input" ]; then
+        "$DIR/roamer-gui-input" "$@"
+    elif [ -f "$DIR/../bin/roamer-gui-input" ]; then
+        "$DIR/../bin/roamer-gui-input" "$@"
+    else
+        [ -f "$GUI_SCRIPT" ] || return 1
+        [ -n "$GUI_PYTHON" ] || return 1
+        "$GUI_PYTHON" "$GUI_SCRIPT" "$@"
+    fi
+}
+
 usage() {
     cat >&2 <<'EOF'
 Usage: roamer-ask [--backend auto|qt|zenity|cli] [--mode chat|assist|act] [--choose-mode]
@@ -116,6 +128,17 @@ resolve_agent_script() {
     fi
 }
 
+run_agent() {
+    if [ -f "$DIR/roamer-agent" ]; then
+        "$DIR/roamer-agent" "$@"
+    elif [ -f "$DIR/../bin/roamer-agent" ]; then
+        "$DIR/../bin/roamer-agent" "$@"
+    else
+        resolve_agent_script
+        "$PYTHON" "$AGENT_SCRIPT" "$@"
+    fi
+}
+
 send_bubble_text() {
     TEXT="$1" "$PYTHON" - <<'PY' >/dev/null 2>&1 || true
 import os
@@ -141,8 +164,7 @@ PY
 }
 
 run_agent_action() {
-    resolve_agent_script
-    OUTPUT=$("$PYTHON" "$AGENT_SCRIPT" "$@")
+    OUTPUT=$(run_agent "$@")
     status=$?
     if [ -n "$OUTPUT" ]; then
         printf '%s\n' "$OUTPUT"
@@ -322,6 +344,9 @@ if [ -n "$ACTION" ]; then
 fi
 
 qt_available() {
+    if [ -f "$DIR/roamer-gui-input" ] || [ -f "$DIR/../bin/roamer-gui-input" ]; then
+        return 0
+    fi
     [ -f "$GUI_SCRIPT" ] || return 1
     [ -n "$GUI_PYTHON" ] || return 1
 }
@@ -330,15 +355,15 @@ ask_qt() {
     qt_available || return 1
     if is_truthy "$CHOOSE_MODE"; then
         if [ -n "$MODE" ]; then
-            RESULT=$("$GUI_PYTHON" "$GUI_SCRIPT" --choose-mode --mode "$MODE")
+            RESULT=$(run_gui_input --choose-mode --mode "$MODE")
         else
-            RESULT=$("$GUI_PYTHON" "$GUI_SCRIPT" --choose-mode)
+            RESULT=$(run_gui_input --choose-mode)
         fi
         status=$?
         parse_mode_result "$RESULT"
         return "$status"
     fi
-    QUERY=$("$GUI_PYTHON" "$GUI_SCRIPT")
+    QUERY=$(run_gui_input)
     return $?
 }
 
@@ -423,11 +448,9 @@ if [ -n "$QUERY" ]; then
         exit 0
     fi
 
-    resolve_agent_script
-
     if [ -n "$MODE" ]; then
-        "$PYTHON" "$AGENT_SCRIPT" --query "$QUERY" --mode "$MODE"
+        run_agent --query "$QUERY" --mode "$MODE"
     else
-        "$PYTHON" "$AGENT_SCRIPT" --query "$QUERY"
+        run_agent --query "$QUERY"
     fi
 fi
