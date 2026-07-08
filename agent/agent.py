@@ -11,7 +11,7 @@ import unicodedata
 import atexit
 from typing import Annotated, TypedDict
 
-from config import load_config, get_api_key, save_api_key, SOCKET_PATH, HISTORY_PATH
+from config import load_config, get_api_key, save_api_key, ensure_api_key, SOCKET_PATH, HISTORY_PATH
 from harness import (
     HarnessSettings,
     RunTracer,
@@ -279,25 +279,10 @@ def run_agent(query: str, run_mode: str | None = None):
     memory_store_policy = str(config.get("memory_store_policy", "salient"))
     
     if not api_key:
-        import getpass
-        print("🔑 OpenAI API key not found.")
         try:
-            entered_key = getpass.getpass("Please enter your OpenAI API Key: ").strip()
-            if entered_key:
-                if save_api_key(entered_key):
-                    print("✅ Saved OpenAI API key to ~/.roamer/config.json")
-                    api_key = entered_key
-                    config["openai_api_key"] = entered_key
-                else:
-                    print("⚠️ Failed to save API key to config, using it for this session only.")
-                    api_key = entered_key
-            else:
-                print("Error: Empty API key provided.")
-                tracer.emit("run_error", error="missing_openai_api_key")
-                send_roamer_state("idle")
-                sys.exit(1)
-        except (KeyboardInterrupt, EOFError):
-            print("\nError: Interrupted.")
+            api_key = ensure_api_key(config)
+        except RuntimeError as e:
+            print(f"Error: {e}")
             tracer.emit("run_error", error="missing_openai_api_key")
             send_roamer_state("idle")
             sys.exit(1)
@@ -771,6 +756,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Roamer AI Agent Brain")
     parser.add_argument("--query", type=str, help="Input prompt or question for the agent")
     parser.add_argument("--mode", choices=["chat", "assist", "act"], help="Run mode for --query: chat disables tools, assist is work-support default, act allows policy-gated tools")
+    parser.add_argument("--api-key-configured", action="store_true", help="Exit successfully only when an OpenAI API key is configured")
+    parser.add_argument("--ensure-api-key", action="store_true", help="Prompt for and save an OpenAI API key if one is not configured")
+    parser.add_argument("--set-api-key-stdin", action="store_true", help="Read an OpenAI API key from stdin and save it")
     parser.add_argument("--list-memories", action="store_true", help="List recent long-term memories and exit")
     parser.add_argument("--forget-memory", type=int, help="Forget a long-term memory by numeric id and exit")
     parser.add_argument("--memory-limit", type=int, default=20, help="Maximum memories to list with --list-memories")
@@ -818,7 +806,69 @@ if __name__ == "__main__":
     parser.add_argument("--handoff-output", type=str, help="Output Markdown path for --harness-handoff")
     parser.add_argument("--handoff-fixtures", nargs="?", const="", help="Fixture JSONL path to include in --harness-handoff")
     args = parser.parse_args()
-    if args.list_memories:
+
+    if args.api_key_configured:
+        sys.exit(0 if get_api_key(load_config()) else 1)
+
+    if args.set_api_key_stdin:
+        api_key = sys.stdin.readline().strip()
+        if not api_key:
+            print("Error: empty OpenAI API key.")
+            sys.exit(1)
+        if not save_api_key(api_key):
+            sys.exit(1)
+        sys.exit(0)
+
+    api_key_command_fields = (
+        "query",
+        "list_memories",
+        "forget_memory",
+        "list_working_notes",
+        "add_working_note",
+        "clear_working_notes",
+        "compact_history",
+        "work_brief",
+        "set_work_focus",
+        "add_work_task",
+        "complete_work_task",
+        "add_work_blocker",
+        "add_work_decision",
+        "add_work_link",
+        "clear_work_brief",
+        "propose_work_brief",
+        "apply_work_brief_proposal",
+        "context_health",
+        "session_recap",
+        "harness_components",
+        "harness_status",
+        "tool_policy",
+        "skills",
+        "mcp_tools",
+        "workspace_diff",
+        "trace_report",
+        "recent_traces",
+        "trace_retrospective",
+        "trace_feedback",
+        "feedback_latest",
+        "export_eval_fixtures",
+        "replay_eval_fixtures",
+        "harness_handoff",
+    )
+    api_key_command_requested = any(
+        getattr(args, field) is not None and getattr(args, field) is not False
+        for field in api_key_command_fields
+    )
+
+    if args.ensure_api_key or api_key_command_requested:
+        try:
+            ensure_api_key()
+        except RuntimeError as e:
+            print(f"Error: {e}")
+            sys.exit(1)
+
+    if args.ensure_api_key:
+        sys.exit(0)
+    elif args.list_memories:
         runtime = load_memory_runtime()
         init_db = runtime["init_db"]
         format_memory_list = runtime["format_memory_list"]

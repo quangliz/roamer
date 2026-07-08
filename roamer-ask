@@ -139,6 +139,48 @@ run_agent() {
     fi
 }
 
+ensure_api_key_configured() {
+    run_agent --api-key-configured >/dev/null && return 0
+
+    echo "OpenAI API key not found." >&2
+    API_KEY=""
+    case "$BACKEND" in
+        qt)
+            API_KEY=$(run_gui_input --placeholder "OpenAI API key" --password) || exit 1
+            ;;
+        zenity)
+            command -v zenity >/dev/null 2>&1 || exit 1
+            API_KEY=$(zenity --entry --hide-text --title="Roamer API Key" --text="OpenAI API key" --width=420) || exit 1
+            ;;
+        cli)
+            printf "OpenAI API key: " >&2
+            IFS= read -r -s API_KEY
+            printf "\n" >&2
+            ;;
+        auto)
+            API_KEY=$(run_gui_input --placeholder "OpenAI API key" --password) \
+                || API_KEY=$(zenity --entry --hide-text --title="Roamer API Key" --text="OpenAI API key" --width=420 2>/dev/null) \
+                || {
+                    printf "OpenAI API key: " >&2
+                    IFS= read -r -s API_KEY
+                    printf "\n" >&2
+                }
+            ;;
+        *)
+            echo "Unknown input backend: $BACKEND" >&2
+            exit 2
+            ;;
+    esac
+
+    if [ -z "$API_KEY" ]; then
+        echo "Error: OpenAI API key is required to run Roamer commands." >&2
+        exit 1
+    fi
+
+    printf '%s\n' "$API_KEY" | run_agent --set-api-key-stdin >/dev/null || exit $?
+    echo "Saved OpenAI API key to ~/.roamer/config.json" >&2
+}
+
 send_bubble_text() {
     TEXT="$1" "$PYTHON" - <<'PY' >/dev/null 2>&1 || true
 import os
@@ -334,6 +376,7 @@ parse_mode_result() {
 }
 
 validate_mode || exit 2
+ensure_api_key_configured
 
 if [ -n "$ACTION" ]; then
     if run_launcher_action "$ACTION"; then

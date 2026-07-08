@@ -212,7 +212,9 @@ or store it in `~/.roamer/config.json`:
 ```
 
 The config file is created automatically on first agent run if it does not
-already exist.
+already exist. If neither `OPENAI_API_KEY` nor `~/.roamer/config.json` has a
+key, Roamer prompts for one when you run `roamer-ask` or an agent command, then
+saves it to `~/.roamer/config.json`.
 
 The loop-budget settings keep a query from leaving the roamer stuck in a
 thinking/loading state. If a query hits the budget or an API/tool error, the

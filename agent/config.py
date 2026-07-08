@@ -1,5 +1,6 @@
 import os
 import json
+import sys
 
 CONFIG_DIR = os.path.expanduser("~/.roamer")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
@@ -91,3 +92,27 @@ def save_api_key(api_key):
     except Exception as e:
         print(f"Error saving API key to config: {e}")
         return False
+
+def ensure_api_key(config=None):
+    config = config or load_config()
+    api_key = get_api_key(config)
+    if api_key:
+        return api_key
+
+    import getpass
+
+    print("OpenAI API key not found.", file=sys.stderr)
+    try:
+        entered_key = getpass.getpass("Please enter your OpenAI API Key: ").strip()
+    except (KeyboardInterrupt, EOFError) as e:
+        raise RuntimeError("OpenAI API key is required to run Roamer commands.") from e
+
+    if not entered_key:
+        raise RuntimeError("OpenAI API key is required to run Roamer commands.")
+
+    if save_api_key(entered_key):
+        print("Saved OpenAI API key to ~/.roamer/config.json", file=sys.stderr)
+    else:
+        print("Failed to save API key to config; using it for this command only.", file=sys.stderr)
+    config["openai_api_key"] = entered_key
+    return entered_key

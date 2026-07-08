@@ -24,11 +24,13 @@ UI_TEXT_MUTED = "rgba(222, 136, 109, 125)"
 
 
 class ChatInputDialog(QDialog):
-    def __init__(self, choose_mode=False, initial_mode="assist"):
+    def __init__(self, choose_mode=False, initial_mode="assist", placeholder="ask roamer", password=False):
         super().__init__()
         self.submitted_text = ""
         self.selected_mode = initial_mode if initial_mode in {"chat", "assist", "act"} else "assist"
         self.choose_mode = choose_mode
+        self.placeholder = placeholder
+        self.password = password
         self._drag_position = None
         self.init_ui()
         
@@ -172,7 +174,9 @@ class ChatInputDialog(QDialog):
         
         self.entry = QLineEdit(container)
         self.entry.setFont(QFont("DejaVu Sans Mono", 11))
-        self.entry.setPlaceholderText("ask roamer")
+        self.entry.setPlaceholderText(self.placeholder)
+        if self.password:
+            self.entry.setEchoMode(QLineEdit.Password)
         if hasattr(QPalette, "PlaceholderText"):
             entry_palette = self.entry.palette()
             entry_palette.setColor(QPalette.PlaceholderText, QColor(222, 136, 109, 125))
@@ -240,10 +244,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Roamer prompt input dialog")
     parser.add_argument("--choose-mode", action="store_true", help="Show a run-mode selector and print the selected mode before the query")
     parser.add_argument("--mode", choices=["chat", "assist", "act"], default="assist", help="Initial run mode for --choose-mode")
+    parser.add_argument("--placeholder", default="ask roamer", help="Placeholder text for the input field")
+    parser.add_argument("--password", action="store_true", help="Hide typed input")
     args = parser.parse_args()
 
     app = QApplication(sys.argv)
-    dialog = ChatInputDialog(choose_mode=args.choose_mode, initial_mode=args.mode)
+    dialog = ChatInputDialog(
+        choose_mode=args.choose_mode,
+        initial_mode=args.mode,
+        placeholder=args.placeholder,
+        password=args.password,
+    )
     dialog.show()
     QTimer.singleShot(0, dialog.raise_)
     QTimer.singleShot(0, dialog.activateWindow)
