@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT_DIR, "agent"))
@@ -111,6 +112,7 @@ def main():
         assert "Result: PASS" in report
         assert discover_trace_paths(tmpdir, limit=1) == [trace_path]
 
+        time.sleep(0.01)
         bad_path = os.path.join(tmpdir, "bad.jsonl")
         with open(bad_path, "w", encoding="utf-8") as f:
             f.write("{bad json\n")
