@@ -1,3 +1,4 @@
+import shlex
 import os
 import subprocess
 import base64
@@ -104,15 +105,11 @@ def open_app(app_name: str) -> str:
             return f"Opened URI: {app_name}"
         else:
             # Run app in background
-            subprocess.Popen([app_name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(shlex.split(app_name), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return f"Started application: {app_name}"
     except Exception as e:
         # Try running via shell
-        try:
-            subprocess.Popen(app_name, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return f"Started application via shell: {app_name}"
-        except Exception as e2:
-            return f"Error opening application: {e} / {e2}"
+        return f"Error opening application: {e}"
 
 @tool
 def get_clipboard() -> str:
