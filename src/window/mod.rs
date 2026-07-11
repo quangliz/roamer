@@ -121,10 +121,7 @@ pub fn window_run(w: &mut X11Window, r: &mut Roamer) {
 }
 
 fn check_music_playback() -> bool {
-    if let Ok(output) = Command::new("busctl")
-        .args(["--user", "list"])
-        .output()
-    {
+    if let Ok(output) = Command::new("busctl").args(["--user", "list"]).output() {
         if let Ok(stdout) = std::str::from_utf8(&output.stdout) {
             for line in stdout.lines() {
                 let parts: Vec<&str> = line.split_whitespace().collect();

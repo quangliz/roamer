@@ -2,8 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 
 fn get_pid_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(home).join(".roamer/roamer.pid")
+    crate::paths::RuntimePaths::discover().pid
 }
 
 pub fn daemon_write_pid() {

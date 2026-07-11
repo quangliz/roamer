@@ -2,179 +2,157 @@
 
 Guidance for coding agents working in this repository.
 
-## Project Summary
+## Project summary
 
-Roamer is a Linux/X11 desktop companion. The current application is split into:
+Roamer is a Linux/X11 desktop companion implemented as one Rust crate and one
+runtime executable. `argv[0]` exposes the same binary as `roamer`,
+`roamer-ask`, `roamer-agent`, and `roamerctl`. Agent queries are separate
+processes from the renderer daemon.
 
-- A Rust/X11/Cairo process in `src/` that renders the transparent desktop pet,
-  tracks animation state, manages daemon lifecycle, and exposes a Unix socket.
-- A Python agent in `agent/` that gathers user prompts, calls OpenAI/LangChain
-  tools, stores chat memory in sqlite-vec, and sends state/text updates to the
-  native roamer.
-- A shell launcher, `roamer-ask`, that opens a prompt UI and runs the Python
-  agent.
+There is no maintained Python runtime. Do not reintroduce Python, PyQt,
+LangChain, LangGraph, NumPy, sqlite-vec extension loading, venv, pip, or
+PyInstaller for application/control behavior.
 
-The Makefile builds the Rust crate with Cargo.
+## Source boundaries
 
-## Source Boundaries
+- `src/main.rs`: Tokio startup only.
+- `src/lib.rs`: shared library module boundary.
+- `src/cli.rs`: canonical commands, compatibility flags, aliases, slash
+  commands, and the API-key gate.
+- `src/renderer.rs`, `src/window/`, `src/drawing/`, `src/state/`: daemon/window,
+  rendering, input geometry, and animation.
+- `src/socket/`: renderer-side newline protocol.
+- `src/socket_client.rs`: Rust control client and agent bubble notifications.
+- `src/config.rs`, `src/paths.rs`: `ROAMER_HOME`, schema-v2 migration, and
+  atomic mode-0600 credentials.
+- `src/agent_runtime.rs`, `src/openai.rs`: bounded Responses/Embeddings loop and
+  isolated pinned SDK transport.
+- `src/tools.rs`, `src/policy.rs`: security-sensitive tool execution,
+  capability filtering, and approvals.
+- `src/memory.rs`: textual memories and regular-table float32 embeddings.
+- `src/mcp.rs`: official `rmcp` stdio client. Streamable HTTP is out of scope.
+- `src/skills.rs`: project instruction and constrained skill discovery.
+- `src/prompt.rs`, `src/x11_prompt.rs`: native X11 and terminal
+  prompt/approval presentation.
+- `src/history.rs`, `src/context.rs`, `src/trace.rs`: lightweight state.
 
-- `src/main.rs`: CLI parsing and top-level lifecycle.
-- `src/window/`: X11 window creation, transparency/input shaping, render loop,
-  and click/hover event handling.
-- `src/socket/`: Unix socket setup, newline protocol parsing, and command
-  execution.
-- `src/state/`: movement, timers, animation state transitions.
-- `src/drawing/`: Cairo/Pango rendering, overlays, speech bubble layout.
-- `src/daemon/`: PID files, signal handling, daemon fork.
-- `src/mascot/assets.rs`: SVG/librsvg asset loading, input-scale
-  normalization, and static shadow cleanup.
-- `src/mascot/animated_svg.rs`: runtime renderer for the supported pixel-art
-  animated-SVG subset used by built-in mascot states.
-- `agent/config.py`: runtime config paths and defaults under `~/.roamer`.
-- `agent/agent.py`: LangGraph/OpenAI flow and roamer socket notifications.
-- `agent/tools.py`: local tools exposed to the AI agent. Treat edits here as
-  security-sensitive because they can execute commands and write files.
-- `agent/memory.py`: sqlite-vec memory storage and embedding lookup.
+Speech bubble drawing/geometry remains in `src/drawing/`; matching input shape
+and click handling remains in `src/window/`. Keep them synchronized.
 
-## Build and Validation
+## Build and validation
 
-Use these commands for routine validation:
+Routine headless validation:
 
 ```bash
 make test
 ```
 
+The normal release and prompt presentation use the existing X11/Cairo/Pango
+dependencies:
+
+```bash
+make
+```
+
 Useful environment checks:
 
 ```bash
-pkg-config --modversion x11 xext xfixes xrender cairo
+pkg-config --modversion x11 xext xfixes xrender cairo pango pangocairo librsvg-2.0
 rustc --version
 cargo --version
-python3 --version
 ```
 
-Do not rely on the checked-in `roamer` binary, `build/`, or `venv/` as evidence
-that source is correct. Rebuild or validate from source.
+Do not use a checked-in `roamer` file, `target/`, or old generated artifacts as
+evidence. Rebuild from source. Live OpenAI smoke tests are opt-in because they
+consume network/API usage.
 
-`make test` compiles the Rust binary, runs Rust unit tests, checks Python and
-shell syntax, verifies the socket control client, and runs `scripts/smoke.sh`.
-The smoke harness starts the
-real roamer loop against a temporary `HOME` when `DISPLAY` is available and
-usable. Without an openable `DISPLAY`, it skips the live X11 portion cleanly.
+## Public runtime contract
 
-## Runtime Contract
-
-Runtime files live in `~/.roamer/`:
-
-- `roamer.pid`
-- `roamer.sock`
-- `config.json`
-- `history.json`
-- `roamer_memory.db`
-
-The Rust process accepts newline-delimited socket commands:
+Canonical commands:
 
 ```text
-STATE thinking
-STATE looping
-STATE streaming
-STATE done
-STATE idle
-TEXT <utf8 bytes encoded as hex>
+roamer daemon|stop
+roamer ask [--backend auto|x11|cli] [--mode chat|assist|act] [PROMPT]
+roamer agent --query TEXT [--mode ...]
+roamer ctl state|text|music|emote
+roamer config show|set-key|clear-key
+roamer memory list|forget|reindex
+roamer skills list
+roamer mcp list
+roamer traces recent
 ```
 
-Keep socket changes backward-compatible with `agent/agent.py` unless you update
-both sides together. Use `scripts/roamerctl.py` for manual socket checks:
+`roamer --daemon` and `roamer --stop` are compatibility spellings. Alias
+dispatch must keep working for all four installed names.
 
-```bash
-python3 scripts/roamerctl.py state thinking
-python3 scripts/roamerctl.py text "hello"
-python3 scripts/roamerctl.py state done
+Local inspection commands must never prompt for an API key. Only model or
+embedding calls may require credentials. Keep `OPENAI_API_KEY`, `ROAMER_HOME`,
+`ROAMER_INPUT_BACKEND`, and `ROAMER_RUN_MODE` support.
+
+The socket protocol must stay newline compatible:
+
+```text
+STATE thinking|looping|streaming|done|idle|walking|rest
+TEXT <utf8 hex>
+MUSIC 0|1
+EMOTE <slug> [frames]
 ```
 
-Speech bubble UI is native Rust/X11 code. `src/drawing/` owns the shared
-`SpeechLayout`, button drawing, and bubble geometry. `src/window/` owns the
-matching input shape and click handling. Keep those two in sync whenever adding
-or moving bubble controls.
+Every query exit path must send either a final answer or an error bubble,
+followed by `done`.
 
-The Python query loop has explicit budgets in `~/.roamer/config.json`:
+## Security and diagnosis
 
-- `request_timeout_seconds`
-- `max_retries`
-- `graph_recursion_limit`
-- `max_tool_rounds`
-- `max_tool_calls_per_round`
-- `memory_enabled`
-- `stream_bubble_updates`
+When encountering a non-trivial obstacle, identify and report:
 
-If users report that a query never stops, inspect these budgets, the last
-printed `🐾 Tool Call:` line, and whether memory lookup/writeback is failing.
-The agent should always send either a final response or an error bubble before
-returning the roamer to `done`.
+1. the immediate symptom;
+2. the likely root cause;
+3. the local change;
+4. system-level prevention/follow-up;
+5. validation evidence.
 
-Keep `stream_bubble_updates` true by default for the native response bubble.
-Set it false only when a workflow needs final-only Markdown/table formatting,
-because partial responses are not complete Markdown documents yet.
+Use authoritative external research for unfamiliar or version-sensitive
+compiler, X11/Cairo, OpenAI, MCP, SQLite, dependency, or security behavior.
+If web access is unavailable, say so and proceed from local evidence.
 
-## Safety and Diagnosis
+Treat `src/tools.rs`, `src/policy.rs`, `src/config.rs`, and `src/mcp.rs` edits as
+security-sensitive:
 
-When encountering a non-trivial obstacle, do not patch around the symptom first.
-Identify and explain:
+- `chat` exposes no tools.
+- `assist` exposes read, network-read, and sensitive-read only.
+- `act` exposes the full policy-gated set.
+- Side effects, sensitive reads, private-network reads, and unknown MCP tools
+  cannot be silently auto-approved.
+- Canonicalize paths, retain byte/result limits, and kill timed-out process
+  groups.
+- MCP descriptions/annotations are untrusted hints, never policy.
+- `read_skill` must remain constrained to exact discovered canonical roots.
 
-1. the immediate symptom,
-2. the likely root cause,
-3. the local change made,
-4. the system-level prevention or follow-up,
-5. how the fix was validated.
+## Persistence and compatibility
 
-Use external research when it can materially improve the diagnosis or solution,
-especially for unfamiliar compiler/linker errors, X11/Cairo behavior, Python
-package/version behavior, OpenAI/LangChain API changes, sqlite-vec behavior,
-security implications, or platform limitations. Prefer official documentation,
-issue trackers, release notes, and reputable technical references. If web access
-is unavailable, state that limitation and proceed from local evidence.
+Runtime files default to `~/.roamer` and all derive from `ROAMER_HOME` in tests.
+Never delete legacy data automatically.
 
-## Known Pitfalls
+- Back up v1 config before the first v2 write.
+- Move a legacy key only after an atomic `credentials.json` write succeeds.
+- Keep credentials mode `0600`.
+- Continue accepting and rewriting `human`/`ai` history roles.
+- Import `working_notes.json` once into `context.json`; leave the original.
+- Preserve the textual `memories` table.
+- Never alter or drop `vec_memories`; use `memory_embeddings` BLOBs instead.
+- Keep old trace/eval/work-brief files untouched even though their machinery is
+  retired.
 
-- This is X11-specific code. Wayland behavior may differ unless the session is
-  using XWayland-compatible behavior.
-- Unix socket paths still have platform length limits; investigate this before
-  making runtime paths longer or user-configurable.
-- The Python tools can run shell commands, manipulate files, read clipboard
-  contents, and open applications. Preserve the confirmation flow for risky
-  commands and be careful when expanding tool permissions.
-- `roamer-ask` must work both from the repository layout and from the installed
-  `~/.roamer/bin` layout. It supports `ROAMER_INPUT_BACKEND=auto|qt|zenity|cli`,
-  `roamer-ask --backend <name>`, `ROAMER_RUN_MODE=chat|assist|act`,
-  `roamer-ask --mode <name>`, `ROAMER_CHOOSE_MODE=1`, and
-  `roamer-ask --choose-mode`. It also exposes read-only quick actions:
-  `--harness-components`, `--harness-status`, `--tool-policy`, `--skills`,
-  `--mcp-tools`, `--workspace-diff`, `--recent-traces`, `--context-health`,
-  `--work-brief`, `--session-recap`, and `--commands`,
-  plus prompt slash commands `/components`, `/harness`, `/status`, `/policy`,
-  `/permissions`, `/skills`, `/mcp`, `/mcp-tools`, `/diff`, `/traces`, `/runs`,
-  `/health`, `/work`, `/recap`, `/help`, and `/commands`.
-  User-explicit prompt
-  commands `/good [note]`, `/bad [note]`, and `/feedback pass|fail [note]`
-  attach feedback only to the latest trace. User-explicit prompt command
-  `/compact` compacts older chat history into short-term context without
-  calling the model. User-explicit prompt command `/note ...` adds only a
-  short-term working note. User-explicit prompt commands `/goal ...`,
-  `/focus ...`, `/task ...`, `/blocker ...`, `/decision ...`, and `/done <id>`
-  mutate only the structured work brief. Prompt directives `/chat ...`,
-  `/assist ...`, `/act ...`, and `/mode <mode> ...` select a one-query mode.
-  Preserve fallback behavior when changing the prompt UI.
+User-visible config changes require a migration/rollback note in `README.md`.
 
-## Editing Guidelines
+## Editing guidelines
 
-- Prefer focused changes in the module that owns the behavior.
-- Keep Rust changes compatible with the existing Makefile, Cargo manifest, and
-  `pkg-config` native library setup.
-- Speech text is rendered with Pango/Cairo for UTF-8 support. Do not replace it
-  with Cairo toy text or byte-based wrapping.
-- Keep generated artifacts out of review unless the user explicitly asks to
-  update them.
-- If changing user-visible config, document the migration or compatibility story
-  in `README.md`.
-- If changing agent behavior, consider both CLI output and the roamer speech
-  bubble/socket feedback.
+- Prefer focused changes in the owning module.
+- Keep X11/Cairo/Pango code compatible with the existing native-library setup.
+- Use Pango/Cairo for UTF-8 speech; do not replace it with Cairo toy text or
+  byte-based wrapping.
+- Keep generated artifacts out of review.
+- Preserve X11 `auto` fallback: display-open failure falls back to CLI, while
+  explicit X11 returns an error. Keep legacy `gtk`/`qt` backend aliases routed
+  to X11 without reintroducing those toolkits.
+- Preserve focused shell wrappers only for build/install/smoke orchestration.

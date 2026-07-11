@@ -209,7 +209,10 @@ impl Drop for X11Window {
     }
 }
 
-unsafe fn find_argb_visual(dpy: *mut xlib::Display, scr: i32) -> (*mut xlib::Visual, i32) {
+pub(crate) unsafe fn find_argb_visual(
+    dpy: *mut xlib::Display,
+    scr: i32,
+) -> (*mut xlib::Visual, i32) {
     unsafe {
         let mut vinfo = std::mem::zeroed::<xlib::XVisualInfo>();
         if xlib::XMatchVisualInfo(dpy, scr, 32, xlib::TrueColor, &mut vinfo) != 0 {

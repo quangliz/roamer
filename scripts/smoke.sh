@@ -1,70 +1,76 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
-TMP_HOME="$(mktemp -d)"
-ROAMER_PID=""
-ROAMER_LOG="$TMP_HOME/roamer.log"
+root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
+roamer_bin="${ROAMER_BIN:-$root_dir/target/release/roamer}"
+test_root="$(mktemp -d)"
+runtime_home="$test_root/runtime"
+alias_dir="$test_root/bin"
+renderer_pid=""
+renderer_log="$test_root/renderer.log"
 
 cleanup() {
-    if [ -n "$ROAMER_PID" ] && kill -0 "$ROAMER_PID" 2>/dev/null; then
-        kill "$ROAMER_PID" 2>/dev/null || true
-        wait "$ROAMER_PID" 2>/dev/null || true
+    if [ -n "$renderer_pid" ] && kill -0 "$renderer_pid" 2>/dev/null; then
+        kill "$renderer_pid" 2>/dev/null || true
+        wait "$renderer_pid" 2>/dev/null || true
     fi
-    rm -rf "$TMP_HOME"
+    rm -rf "$test_root"
 }
 trap cleanup EXIT
 
+if [ ! -x "$roamer_bin" ]; then
+    echo "smoke: missing executable: $roamer_bin" >&2
+    exit 1
+fi
+
+mkdir -p "$alias_dir" "$runtime_home"
+for alias in roamer roamer-ask roamer-agent roamerctl; do
+    ln -s "$roamer_bin" "$alias_dir/$alias"
+done
+
+ROAMER_HOME="$runtime_home" "$alias_dir/roamer" config show >/dev/null
+ROAMER_HOME="$runtime_home" "$alias_dir/roamer" memory list >/dev/null
+ROAMER_HOME="$runtime_home" "$alias_dir/roamer" skills list >/dev/null
+ROAMER_HOME="$runtime_home" "$alias_dir/roamer" mcp list >/dev/null
+ROAMER_HOME="$runtime_home" "$alias_dir/roamer" traces recent >/dev/null
+ROAMER_HOME="$runtime_home" "$alias_dir/roamer-agent" --help >/dev/null
+ROAMER_HOME="$runtime_home" "$alias_dir/roamerctl" --help >/dev/null
+printf '/help\n' | ROAMER_HOME="$runtime_home" ROAMER_INPUT_BACKEND=cli "$alias_dir/roamer-ask" --backend cli >/dev/null
+
+# Prove maintained local/runtime paths do not depend on a Python executable.
+env -u OPENAI_API_KEY PATH="$alias_dir" ROAMER_HOME="$runtime_home" "$alias_dir/roamer" config show >/dev/null
+
 if [ -z "${DISPLAY:-}" ]; then
-    echo "smoke: DISPLAY is not set; skipping live X11 loop smoke test."
+    echo "smoke: aliases, clean ROAMER_HOME, CLI fallback, and no-Python local paths passed; DISPLAY is unset, so live X11 was skipped."
     exit 0
 fi
 
-HOME="$TMP_HOME" "$ROOT_DIR/roamer" >"$ROAMER_LOG" 2>&1 &
-ROAMER_PID="$!"
+ROAMER_HOME="$runtime_home" "$alias_dir/roamer" >"$renderer_log" 2>&1 &
+renderer_pid="$!"
+socket_path="$runtime_home/roamer.sock"
 
-SOCKET_PATH="$TMP_HOME/.roamer/roamer.sock"
-
-for _ in $(seq 1 40); do
-    if [ -S "$SOCKET_PATH" ]; then
-        break
-    fi
-    if ! kill -0 "$ROAMER_PID" 2>/dev/null; then
-        if grep -qi "Cannot open X display" "$ROAMER_LOG"; then
-            echo "smoke: DISPLAY is set but cannot be opened; skipping live X11 loop smoke test."
+for _ in $(seq 1 50); do
+    [ -S "$socket_path" ] && break
+    if ! kill -0 "$renderer_pid" 2>/dev/null; then
+        if grep -Eqi "Cannot open X display|Window initialization error" "$renderer_log"; then
+            echo "smoke: DISPLAY cannot be opened; local and alias checks passed, live X11 skipped."
             exit 0
         fi
-        echo "smoke: roamer exited before creating socket." >&2
-        cat "$ROAMER_LOG" >&2
+        echo "smoke: renderer exited before creating its socket." >&2
+        cat "$renderer_log" >&2
         exit 1
     fi
     sleep 0.1
 done
 
-if [ ! -S "$SOCKET_PATH" ]; then
-    echo "smoke: timed out waiting for $SOCKET_PATH." >&2
-    cat "$ROAMER_LOG" >&2
-    exit 1
-fi
+[ -S "$socket_path" ] || { echo "smoke: timed out waiting for $socket_path" >&2; cat "$renderer_log" >&2; exit 1; }
 
-PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
-    --socket "$SOCKET_PATH" state thinking
-PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
-    --socket "$SOCKET_PATH" state streaming
-PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
-    --socket "$SOCKET_PATH" text "smoke test"
-PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
-    --socket "$SOCKET_PATH" text "Tóm tắt tiếng Việt ổn chứ? 🌊🦀"
-PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
-    --socket "$SOCKET_PATH" emote happy --seconds 1
-PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT_DIR/scripts/roamerctl.py" \
-    --socket "$SOCKET_PATH" state done
+ROAMER_HOME="$runtime_home" "$alias_dir/roamerctl" state thinking
+ROAMER_HOME="$runtime_home" "$alias_dir/roamerctl" state streaming
+ROAMER_HOME="$runtime_home" "$alias_dir/roamerctl" text "Tóm tắt tiếng Việt ổn chứ? 🌊🦀"
+ROAMER_HOME="$runtime_home" "$alias_dir/roamerctl" emote happy --seconds 1
+ROAMER_HOME="$runtime_home" "$alias_dir/roamerctl" state done
 
 sleep 0.2
-
-if ! kill -0 "$ROAMER_PID" 2>/dev/null; then
-    echo "smoke: roamer exited during socket command test." >&2
-    exit 1
-fi
-
-echo "smoke: live X11 loop and socket protocol passed."
+kill -0 "$renderer_pid" 2>/dev/null || { echo "smoke: renderer exited during socket checks." >&2; exit 1; }
+echo "smoke: aliases, clean home, Unicode socket protocol, CLI fallback, no-Python paths, and live X11 passed."

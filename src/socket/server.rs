@@ -16,8 +16,7 @@ pub struct SocketServer {
 
 impl SocketServer {
     pub fn new() -> Result<Self, String> {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-        let socket_path = PathBuf::from(home).join(".roamer").join("roamer.sock");
+        let socket_path = crate::paths::RuntimePaths::discover().socket;
         Self::bind(socket_path)
     }
 
