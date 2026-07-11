@@ -105,6 +105,11 @@ def main():
     with tempfile.TemporaryDirectory() as tmpdir:
         trace_path = os.path.join(tmpdir, "ok.jsonl")
         write_trace(trace_path, ok_events)
+
+        # Add a sleep to ensure mtime is strictly greater for bad.jsonl
+        import time
+        time.sleep(0.01)
+
         loaded = load_trace(trace_path)
         assert loaded == ok_events
         report = format_trace_report(trace_path, loaded, evaluate_trace_events(loaded))

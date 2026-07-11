@@ -24,6 +24,9 @@ def strip_inline_markdown(text: str) -> str:
     return text
 
 def display_width(text: str) -> int:
+    # Fast-path for ASCII strings to bypass expensive unicodedata lookups
+    if text.isascii():
+        return len(text)
     width = 0
     for ch in text:
         if unicodedata.combining(ch):
