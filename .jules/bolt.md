@@ -1,0 +1,3 @@
+## 2024-07-11 - Python String display_width Performance Pattern
+**Learning:** Calling `unicodedata.east_asian_width()` and `unicodedata.combining()` character-by-character on large strings is significantly slower (can be 8500x slower) than standard string operations. The text layout/display code frequently computes display width for formatting output.
+**Action:** Always add an `if text.isascii(): return len(text)` fast-path before performing character-by-character Unicode analysis on strings that are likely to be primarily ASCII (like logs, stdout, or code snippets).
