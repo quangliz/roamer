@@ -1,0 +1,4 @@
+## 2024-05-24 - Command Injection via Fallback Mechanism
+**Vulnerability:** The `open_app` tool had a `try...except` block that fell back to `subprocess.Popen(app_name, shell=True)` if the initial execution failed. Additionally, `get_system_info` used `shell=True` for static commands.
+**Learning:** Fallback mechanisms intended to handle execution failures (like a command not being found without a shell context) can accidentally introduce command injection if they accept unsanitized user inputs, as they execute raw strings directly in the shell.
+**Prevention:** Avoid `shell=True` unless absolutely necessary (like explicitly running a user's terminal commands). Use `shlex.split(app_name)` to safely parse space-separated string arguments into lists for `subprocess` calls. Keep static commands as argument lists.

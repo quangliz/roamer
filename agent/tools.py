@@ -4,6 +4,7 @@ import base64
 import json
 import requests
 import re
+import shlex
 from langchain_core.tools import tool
 from config import load_config
 from context_state import (
@@ -103,16 +104,14 @@ def open_app(app_name: str) -> str:
             subprocess.Popen(["xdg-open", app_name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return f"Opened URI: {app_name}"
         else:
-            # Run app in background
-            subprocess.Popen([app_name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # Run app in background using parsed arguments
+            args = shlex.split(app_name)
+            if not args:
+                return "Error: Empty application name provided."
+            subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return f"Started application: {app_name}"
     except Exception as e:
-        # Try running via shell
-        try:
-            subprocess.Popen(app_name, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return f"Started application via shell: {app_name}"
-        except Exception as e2:
-            return f"Error opening application: {e} / {e2}"
+        return f"Error opening application: {e}"
 
 @tool
 def get_clipboard() -> str:
@@ -501,9 +500,9 @@ def capture_and_analyze_screen(client_ref=None) -> str:
 def get_system_info() -> str:
     """Get basic system utilization stats (memory, disk space, CPU load)."""
     try:
-        mem = subprocess.run("free -h", shell=True, capture_output=True, text=True, timeout=5).stdout
-        disk = subprocess.run("df -h /", shell=True, capture_output=True, text=True, timeout=5).stdout
-        load = subprocess.run("uptime", shell=True, capture_output=True, text=True, timeout=5).stdout
+        mem = subprocess.run(["free", "-h"], capture_output=True, text=True, timeout=5).stdout
+        disk = subprocess.run(["df", "-h", "/"], capture_output=True, text=True, timeout=5).stdout
+        load = subprocess.run(["uptime"], capture_output=True, text=True, timeout=5).stdout
         return f"CPU & Load:\n{load.strip()}\n\nMemory Usage:\n{mem.strip()}\n\nDisk Space:\n{disk.strip()}"
     except subprocess.TimeoutExpired:
         return "Error: System info command timed out."
