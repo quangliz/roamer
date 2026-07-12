@@ -1,0 +1,3 @@
+## 2024-07-12 - Adding tooltips to text-less buttons in PyQt5
+**Learning:** PyQt5 lacks default ARIA-like semantics for minimal symbol-based buttons. Adding `.setAccessibleName()` provides screen-reader context, while `.setToolTip()` handles the visual cue for hover states.
+**Action:** When adding icon-only or symbol-only `QPushButton` components, always pair `.setAccessibleName()` and `.setToolTip()` for complete a11y and UX coverage.

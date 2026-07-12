@@ -166,6 +166,8 @@ class ChatInputDialog(QDialog):
             self.mode_combo.addItems(["assist", "chat", "act"])
             self.mode_combo.setCurrentText(self.selected_mode)
             self.mode_combo.setFont(QFont("DejaVu Sans Mono", 9))
+            self.mode_combo.setAccessibleName("Mode Selector")
+            self.mode_combo.setToolTip("Select interaction mode")
             input_row.addWidget(self.mode_combo)
         else:
             self.mode_combo = None
@@ -173,6 +175,8 @@ class ChatInputDialog(QDialog):
         self.entry = QLineEdit(container)
         self.entry.setFont(QFont("DejaVu Sans Mono", 11))
         self.entry.setPlaceholderText("ask roamer")
+        self.entry.setAccessibleName("Message Input")
+        self.entry.setToolTip("Type your message to Roamer")
         if hasattr(QPalette, "PlaceholderText"):
             entry_palette = self.entry.palette()
             entry_palette.setColor(QPalette.PlaceholderText, QColor(222, 136, 109, 125))
@@ -182,9 +186,13 @@ class ChatInputDialog(QDialog):
         
         self.cancel_button = QPushButton("X", container)
         self.cancel_button.setObjectName("CancelButton")
+        self.cancel_button.setAccessibleName("Cancel")
+        self.cancel_button.setToolTip("Cancel (Esc)")
         self.cancel_button.clicked.connect(self.reject)
         self.send_button = QPushButton(">", container)
         self.send_button.setObjectName("SendButton")
+        self.send_button.setAccessibleName("Send")
+        self.send_button.setToolTip("Send message (Enter)")
         self.send_button.clicked.connect(self.submit)
         input_row.addWidget(self.cancel_button)
         input_row.addWidget(self.send_button)
