@@ -68,7 +68,7 @@ pub(crate) fn collect(options: &PromptOptions) -> Result<Option<PromptAnswer>> {
             xlib::ButtonPress => {
                 if unsafe { event.button.button } == 1 {
                     input.end();
-                    window.focus();
+                    window.focus_with_time(unsafe { event.button.time });
                     window.draw_prompt(options, &input, mode)?;
                 }
             }
@@ -124,7 +124,9 @@ pub(crate) fn approve(request: &ApprovalRequest) -> Result<bool> {
                     return Ok(false);
                 }
             }
-            xlib::ButtonPress => window.focus(),
+            xlib::ButtonPress => {
+                window.focus_with_time(unsafe { event.button.time });
+            }
             _ => {}
         }
     }
@@ -222,16 +224,15 @@ impl NativeWindow {
             let (x, y) = prompt_position(dpy, root, width, height, screen);
 
             let mut attributes = std::mem::zeroed::<xlib::XSetWindowAttributes>();
-            attributes.override_redirect = xlib::True;
             attributes.colormap = cmap;
             attributes.background_pixel = 0;
             attributes.border_pixel = 0;
             attributes.event_mask = xlib::ExposureMask
                 | xlib::KeyPressMask
                 | xlib::ButtonPressMask
-                | xlib::FocusChangeMask;
-            let mask = xlib::CWOverrideRedirect
-                | xlib::CWColormap
+                | xlib::FocusChangeMask
+                | xlib::StructureNotifyMask;
+            let mask = xlib::CWColormap
                 | xlib::CWBackPixel
                 | xlib::CWBorderPixel
                 | xlib::CWEventMask;
@@ -257,6 +258,101 @@ impl NativeWindow {
             let title = CString::new(title)?;
             xlib::XStoreName(dpy, win, title.as_ptr());
 
+            // --- EWMH hints: dialog, above, skip-taskbar/pager --------
+            // Using a managed window (no override_redirect) so that Mutter
+            // and other compositors track this window for focus.
+            let wm_type = xlib::XInternAtom(
+                dpy,
+                c"_NET_WM_WINDOW_TYPE".as_ptr(),
+                xlib::False,
+            );
+            let wm_type_dialog = xlib::XInternAtom(
+                dpy,
+                c"_NET_WM_WINDOW_TYPE_DIALOG".as_ptr(),
+                xlib::False,
+            );
+            xlib::XChangeProperty(
+                dpy,
+                win,
+                wm_type,
+                xlib::XA_ATOM,
+                32,
+                xlib::PropModeReplace,
+                &wm_type_dialog as *const _ as *const u8,
+                1,
+            );
+
+            let wm_state = xlib::XInternAtom(
+                dpy,
+                c"_NET_WM_STATE".as_ptr(),
+                xlib::False,
+            );
+            let wm_above = xlib::XInternAtom(
+                dpy,
+                c"_NET_WM_STATE_ABOVE".as_ptr(),
+                xlib::False,
+            );
+            let wm_skip_tb = xlib::XInternAtom(
+                dpy,
+                c"_NET_WM_STATE_SKIP_TASKBAR".as_ptr(),
+                xlib::False,
+            );
+            let wm_skip_pg = xlib::XInternAtom(
+                dpy,
+                c"_NET_WM_STATE_SKIP_PAGER".as_ptr(),
+                xlib::False,
+            );
+            let states = [wm_above, wm_skip_tb, wm_skip_pg];
+            xlib::XChangeProperty(
+                dpy,
+                win,
+                wm_state,
+                xlib::XA_ATOM,
+                32,
+                xlib::PropModeReplace,
+                states.as_ptr() as *const u8,
+                states.len() as i32,
+            );
+
+            // Motif hints: remove WM decorations (title bar, borders).
+            // struct { flags, functions, decorations, input_mode, status }
+            let motif_hints = xlib::XInternAtom(
+                dpy,
+                c"_MOTIF_WM_HINTS".as_ptr(),
+                xlib::False,
+            );
+            let hints: [c_ulong; 5] = [
+                2,  // MWM_HINTS_DECORATIONS
+                0,
+                0,  // no decorations
+                0,
+                0,
+            ];
+            xlib::XChangeProperty(
+                dpy,
+                win,
+                motif_hints,
+                motif_hints,
+                32,
+                xlib::PropModeReplace,
+                hints.as_ptr() as *const u8,
+                5,
+            );
+
+            // Mark as transient for the root window so Mutter treats it
+            // as a dialog that should receive focus immediately.
+            xlib::XSetTransientForHint(dpy, win, root);
+
+            // Fixed size — tell the WM not to resize.
+            let mut size_hints = std::mem::zeroed::<xlib::XSizeHints>();
+            size_hints.flags = xlib::PMinSize | xlib::PMaxSize | xlib::PPosition;
+            size_hints.min_width = width;
+            size_hints.min_height = height;
+            size_hints.max_width = width;
+            size_hints.max_height = height;
+            xlib::XSetWMNormalHints(dpy, win, &mut size_hints);
+
+            // ---- Cairo surface ------------------------------------
             let xscreen = xlib::XScreenOfDisplay(dpy, screen);
             let format = xrender::XRenderFindVisualFormat(dpy, visual);
             let raw = cairo_xlib_surface_create_with_xrender_format(
@@ -286,6 +382,26 @@ impl NativeWindow {
 
             xlib::XMapRaised(dpy, win);
             xlib::XFlush(dpy);
+
+            // Wait for MapNotify so the window is confirmed viewable
+            // before attempting focus/grab. Without this, Mutter and
+            // similar compositors silently reject the grab.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                if Instant::now() >= deadline {
+                    break;
+                }
+                if xlib::XPending(dpy) > 0 {
+                    let mut ev = std::mem::zeroed::<xlib::XEvent>();
+                    xlib::XNextEvent(dpy, &mut ev);
+                    if ev.get_type() == xlib::MapNotify {
+                        break;
+                    }
+                } else {
+                    std::thread::sleep(Duration::from_millis(4));
+                }
+            }
+
             let window = Self {
                 dpy,
                 win,
@@ -295,6 +411,7 @@ impl NativeWindow {
                 im,
                 ic,
             };
+            window.grab_keyboard();
             window.focus();
             Ok(window)
         }
@@ -404,19 +521,45 @@ impl NativeWindow {
 
     fn hide(&mut self) {
         unsafe {
+            xlib::XUngrabKeyboard(self.dpy, xlib::CurrentTime);
             xlib::XUnmapWindow(self.dpy, self.win);
             xlib::XFlush(self.dpy);
         }
     }
 
     fn focus(&self) {
+        self.focus_with_time(xlib::CurrentTime);
+    }
+
+    fn focus_with_time(&self, time: c_ulong) {
         unsafe {
             xlib::XRaiseWindow(self.dpy, self.win);
-            xlib::XSetInputFocus(self.dpy, self.win, xlib::RevertToParent, xlib::CurrentTime);
+            xlib::XSetInputFocus(self.dpy, self.win, xlib::RevertToParent, time);
             if !self.ic.is_null() {
                 xlib::XSetICFocus(self.ic);
             }
             xlib::XFlush(self.dpy);
+        }
+    }
+
+    fn grab_keyboard(&self) {
+        unsafe {
+            // Retry briefly in case the server hasn't fully
+            // completed the map transition yet.
+            for _ in 0..25 {
+                let status = xlib::XGrabKeyboard(
+                    self.dpy,
+                    self.win,
+                    xlib::True,
+                    xlib::GrabModeAsync,
+                    xlib::GrabModeAsync,
+                    xlib::CurrentTime,
+                );
+                if status == xlib::GrabSuccess {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 }
@@ -425,6 +568,7 @@ impl Drop for NativeWindow {
     fn drop(&mut self) {
         self.surface.finish();
         unsafe {
+            xlib::XUngrabKeyboard(self.dpy, xlib::CurrentTime);
             if !self.ic.is_null() {
                 xlib::XUnsetICFocus(self.ic);
                 xlib::XDestroyIC(self.ic);
