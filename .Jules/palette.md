@@ -1,0 +1,3 @@
+## 2024-07-13 - [UX/a11y] Added X11 Class Hints to Application Windows
+**Learning:** Raw X11 applications created directly with `xlib` lack identifying metadata by default. This makes them appear as "unknown applications" to window managers, taskbars, and accessibility tools (screen readers). Adding a `WM_CLASS` via `XSetClassHint` ensures the application is properly identified (e.g. as `roamer`), which is crucial for accessibility tools that need to announce the application name and for window managers mapping applications to icons.
+**Action:** When manually constructing native windows in X11 (such as `x11_prompt` and `X11Window`), always assign `WM_CLASS` hints so the system and accessibility stack can recognize the program.
