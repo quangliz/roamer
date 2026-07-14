@@ -1,0 +1,4 @@
+## 2024-07-15 - Command Injection Bypass using shell_words::split
+**Vulnerability:** The `classify_shell` function used `shell_words::split` to parse shell commands for approval policy, but it lacked validation against backgrounding tokens (`&`) and newlines (`\n`, `\r`), which `shell_words::split` naturally allows. This could let unapproved compound commands execute.
+**Learning:** Functions designed to split strings by spaces and quotes (like `shell_words::split`) do not intrinsically act as command separators or shell validators. They do not prevent injection using background operators or newlines when later passed to a real shell like `/bin/sh`.
+**Prevention:** Explicitly deny all shell control characters, including `&`, `\n`, and `\r`, before using purely lexical splitters to check the structure of shell commands meant for execution in a shell environment.
