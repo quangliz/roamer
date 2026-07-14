@@ -458,11 +458,26 @@ fn take_gerror(error: *mut GError, fallback: &str) -> String {
 }
 
 fn pet_asset_path(slug: &str) -> Option<PathBuf> {
-    let file_name = format!("clawd-{slug}.svg");
-    pet_asset_dirs()
-        .iter()
-        .map(|dir| dir.join(&file_name))
-        .find(|path| path.is_file())
+    // PERFORMANCE OPTIMIZATION (Bolt)
+    // The rendering loop runs at high frequency and `pet_asset_path` is called frequently.
+    // Synchronous filesystem calls like `path.is_file()` inside this loop cause significant lag.
+    // By caching the resolved paths in a `thread_local!` HashMap, we avoid blocking the main thread.
+    thread_local! {
+        static ASSET_PATH_CACHE: RefCell<HashMap<String, Option<PathBuf>>> = RefCell::new(HashMap::new());
+    }
+
+    ASSET_PATH_CACHE.with(|cache| {
+        if let Some(cached) = cache.borrow().get(slug) {
+            return cached.clone();
+        }
+        let file_name = format!("clawd-{slug}.svg");
+        let resolved = pet_asset_dirs()
+            .iter()
+            .map(|dir| dir.join(&file_name))
+            .find(|path| path.is_file());
+        cache.borrow_mut().insert(slug.to_string(), resolved.clone());
+        resolved
+    })
 }
 
 fn pet_asset_dirs() -> &'static Vec<PathBuf> {
