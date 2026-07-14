@@ -166,7 +166,7 @@ fn classify_shell(command: &str) -> (bool, String) {
     if command.trim().is_empty() {
         return (true, "empty shell command".to_string());
     }
-    if ["&&", "||", ";", "|", "`", "$(", ">", "<"]
+    if ["&&", "||", ";", "|", "`", "$(", ">", "<", "&", "\n", "\r"]
         .iter()
         .any(|token| command.contains(token))
     {
@@ -295,6 +295,27 @@ fn risk_name(risk: Risk) -> &'static str {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn blocks_command_injection_with_background_or_newlines() {
+        let config = Config::default();
+        for bad_command in [
+            "ls -la & echo hacked",
+            "ls -la \n echo hacked",
+            "ls -la \r echo hacked",
+        ] {
+            assert!(
+                evaluate(
+                    "run_command",
+                    Risk::Unknown,
+                    &json!({"command": bad_command}),
+                    RunMode::Act,
+                    &config
+                )
+                .requires_approval
+            );
+        }
+    }
 
     #[test]
     fn covers_modes_risks_and_non_permissive_auto_read() {
