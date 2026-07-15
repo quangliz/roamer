@@ -171,14 +171,15 @@ fn push_pixel_run(rects: &mut Vec<xlib::XRectangle>, x: i32, y: i32, width: i32)
         return;
     }
 
-    if let Some(last) = rects.last_mut()
-        && last.x == x as i16
-        && last.width == width as u16
-        && last.y as i32 + last.height as i32 == y
-        && last.height < u16::MAX
-    {
-        last.height += 1;
-        return;
+    for last in rects.iter_mut().rev().take(10) {
+        if last.x == x as i16
+            && last.width == width as u16
+            && last.y as i32 + last.height as i32 == y
+            && last.height < u16::MAX
+        {
+            last.height += 1;
+            return;
+        }
     }
 
     rects.push(xlib::XRectangle {
@@ -229,5 +230,21 @@ mod tests {
         let stride = surface.stride() as usize;
         let data = surface.data().unwrap();
         assert_eq!(pixel_alpha(&data, stride, 20, 30), 255);
+    }
+
+    #[test]
+    fn merges_disjoint_vertical_runs() {
+        let mut rects = Vec::new();
+        // Row 0
+        super::push_pixel_run(&mut rects, 10, 0, 5); // left leg
+        super::push_pixel_run(&mut rects, 30, 0, 5); // right leg
+
+        // Row 1
+        super::push_pixel_run(&mut rects, 10, 1, 5); // left leg cont.
+        super::push_pixel_run(&mut rects, 30, 1, 5); // right leg cont.
+
+        assert_eq!(rects.len(), 2);
+        assert_eq!(rects[0].height, 2);
+        assert_eq!(rects[1].height, 2);
     }
 }
