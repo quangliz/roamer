@@ -457,12 +457,29 @@ fn take_gerror(error: *mut GError, fallback: &str) -> String {
     message
 }
 
+thread_local! {
+    // ⚡ Bolt: Cache asset path resolution to avoid synchronous I/O (.is_file())
+    // during the 60 FPS render loop. This drastically reduces CPU usage and
+    // prevents rendering hitches by probing the file system only once per asset.
+    static ASSET_PATH_CACHE: RefCell<HashMap<String, Option<PathBuf>>> = RefCell::new(HashMap::new());
+}
+
 fn pet_asset_path(slug: &str) -> Option<PathBuf> {
-    let file_name = format!("clawd-{slug}.svg");
-    pet_asset_dirs()
-        .iter()
-        .map(|dir| dir.join(&file_name))
-        .find(|path| path.is_file())
+    ASSET_PATH_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(path) = cache.get(slug) {
+            return path.clone();
+        }
+
+        let file_name = format!("clawd-{slug}.svg");
+        let path = pet_asset_dirs()
+            .iter()
+            .map(|dir| dir.join(&file_name))
+            .find(|path| path.is_file());
+
+        cache.insert(slug.to_string(), path.clone());
+        path
+    })
 }
 
 fn pet_asset_dirs() -> &'static Vec<PathBuf> {

@@ -1,0 +1,3 @@
+## 2024-05-15 - Caching Synchronous IO in the Render Loop
+**Learning:** Calling `.is_file()` or performing synchronous file I/O operations directly within a high-frequency render loop (like Cairo's drawing frame loop at 60 FPS) introduces severe bottlenecks. In this specific application architecture, `pet_asset_path` was called for every rendered frame to locate SVGs on disk, which repeatedly probed the file system.
+**Action:** Always cache the results of path resolutions or file reads in the render path. Using `thread_local!` with `RefCell` is an effective pattern for this in Rust, ensuring that file existence checks are only done once per unique asset request.
