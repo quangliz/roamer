@@ -258,6 +258,13 @@ impl NativeWindow {
             let title = CString::new(title)?;
             xlib::XStoreName(dpy, win, title.as_ptr());
 
+            let mut class_hint = std::mem::zeroed::<xlib::XClassHint>();
+            let res_name = CString::new("roamer").unwrap();
+            let res_class = CString::new("Roamer").unwrap();
+            class_hint.res_name = res_name.as_ptr() as *mut std::os::raw::c_char;
+            class_hint.res_class = res_class.as_ptr() as *mut std::os::raw::c_char;
+            xlib::XSetClassHint(dpy, win, &mut class_hint);
+
             // --- EWMH hints: dialog, above, skip-taskbar/pager --------
             // Using a managed window (no override_redirect) so that Mutter
             // and other compositors track this window for focus.
