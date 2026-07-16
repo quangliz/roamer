@@ -166,7 +166,7 @@ fn classify_shell(command: &str) -> (bool, String) {
     if command.trim().is_empty() {
         return (true, "empty shell command".to_string());
     }
-    if ["&&", "||", ";", "|", "`", "$(", ">", "<"]
+    if ["&&", "||", ";", "|", "`", "$(", ">", "<", "&", "\n", "\r"]
         .iter()
         .any(|token| command.contains(token))
     {
@@ -340,6 +340,26 @@ mod tests {
                 "run_command",
                 Risk::Unknown,
                 &json!({"command":"git status --short"}),
+                RunMode::Act,
+                &config
+            )
+            .requires_approval
+        );
+        assert!(
+            evaluate(
+                "run_command",
+                Risk::Unknown,
+                &json!({"command":"cat file.txt\nrm -rf /"}),
+                RunMode::Act,
+                &config
+            )
+            .requires_approval
+        );
+        assert!(
+            evaluate(
+                "run_command",
+                Risk::Unknown,
+                &json!({"command":"cat file.txt & rm -rf /"}),
                 RunMode::Act,
                 &config
             )
