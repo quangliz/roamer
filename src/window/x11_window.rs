@@ -148,6 +148,20 @@ impl X11Window {
             xfixes::XFixesDestroyRegion(dpy, region);
 
             xlib::XStoreName(dpy, win, CString::new("Roamer").unwrap().as_ptr());
+
+            let res_name = CString::new("roamer").unwrap();
+            let res_class = CString::new("Roamer").unwrap();
+            let class_hints = xlib::XClassHint {
+                res_name: res_name.as_ptr() as *mut i8,
+                res_class: res_class.as_ptr() as *mut i8,
+            };
+            let class_hints_ptr = xlib::XAllocClassHint();
+            if !class_hints_ptr.is_null() {
+                *class_hints_ptr = class_hints;
+                xlib::XSetClassHint(dpy, win, class_hints_ptr);
+                xlib::XFree(class_hints_ptr as *mut libc::c_void);
+            }
+
             xlib::XSelectInput(
                 dpy,
                 win,
