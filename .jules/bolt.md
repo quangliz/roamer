@@ -1,0 +1,3 @@
+## 2024-05-18 - Caching Filesystem IO in High-Frequency Render Loops
+**Learning:** Synchronous filesystem calls like `.is_file()` can create significant bottlenecks when placed inside drawing functions that execute in high-frequency loops, such as the X11 render loop running at up to 60 FPS in the `roamer` process. In `src/mascot/assets.rs`, resolving paths for assets (`pet_asset_path`) involves filesystem checks that drastically slow down rendering if not cached.
+**Action:** Always cache path resolutions or file reads in drawing logic using `thread_local!` (if confined to the rendering thread) or `OnceLock`. This ensures that slow IO operations are amortized and not executed on every frame.
