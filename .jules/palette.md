@@ -1,0 +1,3 @@
+## 2024-07-17 - Always Set WM_CLASS for X11 Windows
+**Learning:** Native X11 windows created via `xlib` may not be properly recognized by window managers and accessibility tools unless a `WM_CLASS` hint is provided. This can impact focus management, window tracking, and assistive technologies.
+**Action:** When manually constructing native X11 windows in Rust (using the `x11` crate), always allocate and populate the hint structure using `XAllocClassHint()` and `XSetClassHint()`, assigning a lowercase binary name and Title Case class name (e.g., "roamer" and "Roamer"). Remember to free the pointer using `XFree()`.
