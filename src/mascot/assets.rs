@@ -113,6 +113,7 @@ thread_local! {
     static SVG_CACHE: RefCell<HashMap<PathBuf, SvgHandle>> = RefCell::new(HashMap::new());
     static ANIMATED_SVG_CACHE: RefCell<HashMap<(PathBuf, usize), SvgHandle>> = RefCell::new(HashMap::new());
     static FLIPPED_SURFACE_CACHE: RefCell<Option<(i32, i32, ImageSurface)>> = RefCell::new(None);
+    static PATH_CACHE: RefCell<HashMap<String, Option<PathBuf>>> = RefCell::new(HashMap::new());
 }
 
 pub fn normalize_emote_slug(raw: &str) -> Option<String> {
@@ -458,11 +459,23 @@ fn take_gerror(error: *mut GError, fallback: &str) -> String {
 }
 
 fn pet_asset_path(slug: &str) -> Option<PathBuf> {
-    let file_name = format!("clawd-{slug}.svg");
-    pet_asset_dirs()
-        .iter()
-        .map(|dir| dir.join(&file_name))
-        .find(|path| path.is_file())
+    // Optimization: Cache resolved file paths to avoid repeated synchronous
+    // `is_file()` IO checks, which cause bottlenecks and dropped frames when
+    // called up to 60 FPS in the high-frequency X11 render loop.
+    PATH_CACHE.with(|cache| {
+        if let Some(cached) = cache.borrow().get(slug) {
+            return cached.clone();
+        }
+
+        let file_name = format!("clawd-{slug}.svg");
+        let result = pet_asset_dirs()
+            .iter()
+            .map(|dir| dir.join(&file_name))
+            .find(|path| path.is_file());
+
+        cache.borrow_mut().insert(slug.to_string(), result.clone());
+        result
+    })
 }
 
 fn pet_asset_dirs() -> &'static Vec<PathBuf> {
