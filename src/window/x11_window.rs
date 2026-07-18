@@ -2,6 +2,7 @@ use crate::socket::SocketServer;
 use cairo;
 use cairo_sys;
 use std::ffi::CString;
+use std::os::raw::c_char;
 use std::ptr;
 use x11::xfixes;
 use x11::xlib;
@@ -68,6 +69,16 @@ impl X11Window {
                 mask,
                 &mut wa,
             );
+
+            let class_hints_ptr = xlib::XAllocClassHint();
+            if !class_hints_ptr.is_null() {
+                let res_name = CString::new("roamer").unwrap();
+                let res_class = CString::new("Roamer").unwrap();
+                (*class_hints_ptr).res_name = res_name.as_ptr() as *mut c_char;
+                (*class_hints_ptr).res_class = res_class.as_ptr() as *mut c_char;
+                xlib::XSetClassHint(dpy, win, class_hints_ptr);
+                xlib::XFree(class_hints_ptr as *mut libc::c_void);
+            }
 
             // Window type: DOCK (always on top, unmanaged)
             let wm_type = xlib::XInternAtom(
