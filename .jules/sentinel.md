@@ -1,0 +1,4 @@
+## 2026-07-18 - Fix command injection vulnerability in shell execution
+**Vulnerability:** A critical command injection vulnerability existed where newline characters (`\n`, `\r`) and the background operator (`&`) could bypass the `shell_words::split` token checks but still be evaluated as command separators when passed to `/bin/sh -c`.
+**Learning:** `shell_words::split` does not naturally block newlines or ampersands. It is designed to parse quoting, not to serve as a complete security mechanism for shell command execution. This mismatch between parser behavior and actual shell behavior created a bypass.
+**Prevention:** Explicitly block newlines (`\n`, `\r`) and ampersands (`&`) in the blacklist array within `classify_shell` (or whatever logic handles command safety) before execution. Tests should specifically check for these characters to ensure they trigger manual approval.
