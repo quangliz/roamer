@@ -458,11 +458,25 @@ fn take_gerror(error: *mut GError, fallback: &str) -> String {
 }
 
 fn pet_asset_path(slug: &str) -> Option<PathBuf> {
-    let file_name = format!("clawd-{slug}.svg");
-    pet_asset_dirs()
-        .iter()
-        .map(|dir| dir.join(&file_name))
-        .find(|path| path.is_file())
+    thread_local! {
+        static CACHE: RefCell<HashMap<String, Option<PathBuf>>> = RefCell::new(HashMap::new());
+    }
+
+    CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(path) = cache.get(slug) {
+            return path.clone();
+        }
+
+        let file_name = format!("clawd-{slug}.svg");
+        let path = pet_asset_dirs()
+            .iter()
+            .map(|dir| dir.join(&file_name))
+            .find(|path| path.is_file());
+
+        cache.insert(slug.to_string(), path.clone());
+        path
+    })
 }
 
 fn pet_asset_dirs() -> &'static Vec<PathBuf> {
