@@ -1,0 +1,3 @@
+## 2024-07-19 - Set WM_CLASS for proper window identification
+**Learning:** Raw X11 windows created via `XCreateWindow` are not automatically assigned a `WM_CLASS` hint, causing window managers (like GNOME/Mutter) and accessibility tools to treat them as unknown or generic clients (often lacking an icon or grouping). EWMH hints (like `_NET_WM_WINDOW_TYPE`) aren't sufficient on their own for proper application identification.
+**Action:** When manually constructing native X11 windows in Rust (e.g. `src/window/x11_window.rs` and `src/x11_prompt.rs`), always allocate and assign `WM_CLASS` via `XAllocClassHint()` and `XSetClassHint()` with the application's `res_name` and `res_class` to ensure proper identification, grouping, and accessibility support.
