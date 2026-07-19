@@ -1,0 +1,4 @@
+## 2024-05-24 - Command Injection Prevention in run_command policy check
+**Vulnerability:** The policy risk check for `run_command` in `src/policy.rs` uses `shell_words::split` but missed checking for newlines (`\n`, `\r`) or background operators (`&`). `shell_words::split` will successfully parse `ls \n echo pwned` as `["ls", "echo", "pwned"]`, making it look like a read-only command ("ls"), but `/bin/sh -c "ls \n echo pwned"` would execute both.
+**Learning:** `shell_words::split` doesn't protect against newline command injection because it doesn't fail on newlines. We must manually check for these meta-characters along with `&&`, `||`, `;`, etc. before treating commands as read-only.
+**Prevention:** Add `\n`, `\r`, and `&` to the blacklist of forbidden shell tokens in the risk classification logic.
