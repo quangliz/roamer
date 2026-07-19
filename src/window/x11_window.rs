@@ -142,6 +142,17 @@ impl X11Window {
                 2,
             );
 
+            // Set WM_CLASS for proper identification
+            let class_hints_ptr = xlib::XAllocClassHint();
+            if !class_hints_ptr.is_null() {
+                let res_name = CString::new("roamer").unwrap();
+                let res_class = CString::new("Roamer").unwrap();
+                (*class_hints_ptr).res_name = res_name.as_ptr() as *mut std::ffi::c_char;
+                (*class_hints_ptr).res_class = res_class.as_ptr() as *mut std::ffi::c_char;
+                xlib::XSetClassHint(dpy, win, class_hints_ptr);
+                xlib::XFree(class_hints_ptr as *mut libc::c_void);
+            }
+
             // Initial click-through: empty input shape
             let region = xfixes::XFixesCreateRegion(dpy, ptr::null_mut(), 0);
             xfixes::XFixesSetWindowShapeRegion(dpy, win, SHAPE_INPUT, 0, 0, region);

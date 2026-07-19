@@ -232,10 +232,8 @@ impl NativeWindow {
                 | xlib::ButtonPressMask
                 | xlib::FocusChangeMask
                 | xlib::StructureNotifyMask;
-            let mask = xlib::CWColormap
-                | xlib::CWBackPixel
-                | xlib::CWBorderPixel
-                | xlib::CWEventMask;
+            let mask =
+                xlib::CWColormap | xlib::CWBackPixel | xlib::CWBorderPixel | xlib::CWEventMask;
             let win = xlib::XCreateWindow(
                 dpy,
                 root,
@@ -261,16 +259,9 @@ impl NativeWindow {
             // --- EWMH hints: dialog, above, skip-taskbar/pager --------
             // Using a managed window (no override_redirect) so that Mutter
             // and other compositors track this window for focus.
-            let wm_type = xlib::XInternAtom(
-                dpy,
-                c"_NET_WM_WINDOW_TYPE".as_ptr(),
-                xlib::False,
-            );
-            let wm_type_dialog = xlib::XInternAtom(
-                dpy,
-                c"_NET_WM_WINDOW_TYPE_DIALOG".as_ptr(),
-                xlib::False,
-            );
+            let wm_type = xlib::XInternAtom(dpy, c"_NET_WM_WINDOW_TYPE".as_ptr(), xlib::False);
+            let wm_type_dialog =
+                xlib::XInternAtom(dpy, c"_NET_WM_WINDOW_TYPE_DIALOG".as_ptr(), xlib::False);
             xlib::XChangeProperty(
                 dpy,
                 win,
@@ -282,26 +273,12 @@ impl NativeWindow {
                 1,
             );
 
-            let wm_state = xlib::XInternAtom(
-                dpy,
-                c"_NET_WM_STATE".as_ptr(),
-                xlib::False,
-            );
-            let wm_above = xlib::XInternAtom(
-                dpy,
-                c"_NET_WM_STATE_ABOVE".as_ptr(),
-                xlib::False,
-            );
-            let wm_skip_tb = xlib::XInternAtom(
-                dpy,
-                c"_NET_WM_STATE_SKIP_TASKBAR".as_ptr(),
-                xlib::False,
-            );
-            let wm_skip_pg = xlib::XInternAtom(
-                dpy,
-                c"_NET_WM_STATE_SKIP_PAGER".as_ptr(),
-                xlib::False,
-            );
+            let wm_state = xlib::XInternAtom(dpy, c"_NET_WM_STATE".as_ptr(), xlib::False);
+            let wm_above = xlib::XInternAtom(dpy, c"_NET_WM_STATE_ABOVE".as_ptr(), xlib::False);
+            let wm_skip_tb =
+                xlib::XInternAtom(dpy, c"_NET_WM_STATE_SKIP_TASKBAR".as_ptr(), xlib::False);
+            let wm_skip_pg =
+                xlib::XInternAtom(dpy, c"_NET_WM_STATE_SKIP_PAGER".as_ptr(), xlib::False);
             let states = [wm_above, wm_skip_tb, wm_skip_pg];
             xlib::XChangeProperty(
                 dpy,
@@ -314,19 +291,24 @@ impl NativeWindow {
                 states.len() as i32,
             );
 
+            // Set WM_CLASS for proper identification
+            let class_hints_ptr = xlib::XAllocClassHint();
+            if !class_hints_ptr.is_null() {
+                let res_name = CString::new("roamer").unwrap();
+                let res_class = CString::new("Roamer").unwrap();
+                (*class_hints_ptr).res_name = res_name.as_ptr() as *mut std::ffi::c_char;
+                (*class_hints_ptr).res_class = res_class.as_ptr() as *mut std::ffi::c_char;
+                xlib::XSetClassHint(dpy, win, class_hints_ptr);
+                xlib::XFree(class_hints_ptr as *mut libc::c_void);
+            }
+
             // Motif hints: remove WM decorations (title bar, borders).
             // struct { flags, functions, decorations, input_mode, status }
-            let motif_hints = xlib::XInternAtom(
-                dpy,
-                c"_MOTIF_WM_HINTS".as_ptr(),
-                xlib::False,
-            );
+            let motif_hints = xlib::XInternAtom(dpy, c"_MOTIF_WM_HINTS".as_ptr(), xlib::False);
             let hints: [c_ulong; 5] = [
-                2,  // MWM_HINTS_DECORATIONS
-                0,
-                0,  // no decorations
-                0,
-                0,
+                2, // MWM_HINTS_DECORATIONS
+                0, 0, // no decorations
+                0, 0,
             ];
             xlib::XChangeProperty(
                 dpy,
