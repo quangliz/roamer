@@ -166,7 +166,7 @@ fn classify_shell(command: &str) -> (bool, String) {
     if command.trim().is_empty() {
         return (true, "empty shell command".to_string());
     }
-    if ["&&", "||", ";", "|", "`", "$(", ">", "<"]
+    if ["&&", "||", ";", "|", "`", "$(", ">", "<", "\n", "\r", "&"]
         .iter()
         .any(|token| command.contains(token))
     {
