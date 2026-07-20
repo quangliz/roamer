@@ -69,6 +69,15 @@ impl X11Window {
                 &mut wa,
             );
 
+            // Set WM_CLASS hints for window managers and accessibility tools
+            let class_hints_ptr = xlib::XAllocClassHint();
+            if !class_hints_ptr.is_null() {
+                (*class_hints_ptr).res_name = c"roamer".as_ptr() as *mut std::ffi::c_char;
+                (*class_hints_ptr).res_class = c"Roamer".as_ptr() as *mut std::ffi::c_char;
+                xlib::XSetClassHint(dpy, win, class_hints_ptr);
+                xlib::XFree(class_hints_ptr as *mut libc::c_void);
+            }
+
             // Window type: DOCK (always on top, unmanaged)
             let wm_type = xlib::XInternAtom(
                 dpy,
